@@ -27,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { BaoError, baoFetch } from "@/lib/bao-client";
 import {
   useKvBulkDelete,
+  useKvFolderValues,
   useKvIsV2,
   useKvList,
   useKvListAcross,
@@ -185,6 +186,8 @@ function ScopedKvBrowser({
     [keys, folder],
   );
   const rowMeta = useKvRowMeta(mount, secretPaths, isV2 && list.isSuccess);
+  // With a secret open the list is a narrow rail of names: no values, no reads.
+  const folderValues = useKvFolderValues(mount, secretPaths, list.isSuccess && !selected);
 
   const presence = React.useMemo<Record<string, EnvPresence>>(() => {
     const out: Record<string, EnvPresence> = {
@@ -291,6 +294,9 @@ function ScopedKvBrowser({
               across={across}
               rowMeta={rowMeta.meta}
               metaAvailable={rowMeta.available}
+              values={folderValues.values}
+              valuesAvailable={folderValues.available}
+              onRetryValues={folderValues.retry}
               onDeleteRequest={(paths) => {
                 setDeleteError(null);
                 setDeleting(paths);

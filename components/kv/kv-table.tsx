@@ -3,6 +3,8 @@
 import {
   ArrowDownAZ,
   Clock,
+  Eye,
+  EyeOff,
   FileKey,
   Folder,
   Search,
@@ -14,9 +16,12 @@ import * as React from "react";
 
 import { CopyButton } from "@/components/copy-button";
 import { ColorDot } from "@/components/label-editor";
+import { displayValue } from "@/components/kv/kv-fields";
+import { FieldRow, ValueStatus } from "@/components/kv/kv-field-rows";
 import { RowChevron, type EnvOption } from "@/components/kv/kv-scope";
 import { Button } from "@/components/ui/button";
-import { type KvRowMeta } from "@/lib/kv";
+import { KV_FOLDER_VALUES_LIMIT, type KvFolderValue, type KvRowMeta } from "@/lib/kv";
+import { usePreferences } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 import { secretsHref } from "@/lib/secrets-href";
 
@@ -84,6 +89,9 @@ export function KvTable({
   across,
   rowMeta,
   metaAvailable,
+  values,
+  valuesAvailable,
+  onRetryValues,
   onDeleteRequest,
   canDelete = true,
   onNewSecret,
@@ -104,6 +112,11 @@ export function KvTable({
   across: CrossEnv;
   rowMeta: Record<string, KvRowMeta>;
   metaAvailable: boolean;
+  /** Loaded values by secret path. */
+  values: Record<string, KvFolderValue>;
+  /** False when the folder holds too many secrets to read them all. */
+  valuesAvailable: boolean;
+  onRetryValues: () => void;
   onDeleteRequest: (paths: string[]) => void;
   /** false once OpenBao says the token can't delete here; hides bulk delete. */
   canDelete?: boolean;
@@ -123,14 +136,30 @@ export function KvTable({
   const dense = compact || narrow;
   const showEnvs = !dense && otherEnvs.length > 0;
   const showMeta = !dense && isV2;
+  // Fields and values sit under each secret, so nobody has to open `config` and
+  // then `secrets` to find one value. The split view keeps the plain list.
+  const showValues = valuesAvailable && !compact;
+
+  // The toolbar toggle sets the baseline; each value's eye flips that one.
+  const { prefs } = usePreferences();
+  const [revealChoice, setRevealChoice] = React.useState<boolean | null>(null);
+  const revealAll = revealChoice ?? prefs.revealSecrets;
 
   const folders = keys.filter((k) => k.endsWith("/"));
   const secrets = keys.filter((k) => !k.endsWith("/"));
 
   const q = filter.trim().toLowerCase();
   const match = (k: string) => !q || k.toLowerCase().includes(q);
+  const fieldsOf = (name: string) => {
+    const v = values[join(folder, name)];
+    return showValues && v?.status === "ok" ? Object.keys(v.data) : [];
+  };
+  // A secret that matches by name keeps all its fields; otherwise only the ones
+  // that match, so a search for one field shows it and the secret it lives in.
+  const shownFields = (name: string) =>
+    match(name) ? fieldsOf(name) : fieldsOf(name).filter(match);
   const visibleFolders = folders.filter(match);
-  const visibleSecrets = secrets.filter(match);
+  const visibleSecrets = secrets.filter((s) => match(s) || fieldsOf(s).some(match));
 
   // Folders always lead — a file browser that reorders its directories on sort
   // makes the tree harder to hold in your head, not easier.
@@ -177,6 +206,8 @@ export function KvTable({
   }
 
   function onTableKeyDown(e: React.KeyboardEvent) {
+    // Arrows walk the secret and folder rows, not the controls inside a field row.
+    if ((e.target as HTMLElement).closest("[data-field-row]")) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       moveFocus(1);
@@ -203,6 +234,14 @@ export function KvTable({
 
   const nothingHere = keys.length === 0;
   const filteredOut = !nothingHere && sortedFolders.length + sortedSecrets.length === 0;
+  const fieldCount = sortedSecrets.reduce((n, s) => n + shownFields(s).length, 0);
+  // A value runs on under the per-secret columns and the actions column, all
+  // empty on a field's row.
+  const valueSpan = 2 + (showEnvs ? 1 : 0) + (showMeta ? 2 : 0);
+  // Everything right of the checkbox on a row that spans the table.
+  const rowSpan = narrow ? 2 : 1 + valueSpan;
+  let nameWidth: string | undefined;
+  if (!dense) nameWidth = showValues ? "w-[22rem]" : "w-[28rem]";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -224,8 +263,8 @@ export function KvTable({
                   moveFocus(1);
                 }
               }}
-              aria-label="Filter keys at this path"
-              placeholder="Filter by name…"
+              aria-label={showValues ? "Filter secrets and fields at this path" : "Filter keys at this path"}
+              placeholder={showValues ? "Filter secrets and fields…" : "Filter by name…"}
               className="h-8 w-full rounded-md border bg-transparent pl-8 pr-8 text-sm transition-[border-color,box-shadow] placeholder:text-muted-foreground hover:border-foreground/20 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
             />
             {filter ? (
@@ -270,10 +309,29 @@ export function KvTable({
             </div>
           ) : null}
 
+          {showValues && fieldCount > 0 ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-pressed={revealAll}
+              onClick={() => setRevealChoice(!revealAll)}
+            >
+              {revealAll ? <EyeOff /> : <Eye />}
+              {revealAll ? "Hide values" : "Show values"}
+            </Button>
+          ) : null}
+
           <span className="ml-auto whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-            {summary(sortedFolders.length, sortedSecrets.length, !!q)}
+            {summary(sortedFolders.length, sortedSecrets.length, showValues ? fieldCount : null, !!q)}
           </span>
         </div>
+      ) : null}
+
+      {!valuesAvailable && !compact && secrets.length > KV_FOLDER_VALUES_LIMIT ? (
+        <p className="border-b px-4 py-2 text-xs text-muted-foreground md:px-6">
+          Fields and values are listed for folders of up to {KV_FOLDER_VALUES_LIMIT} secrets.
+          Open a secret to see its fields.
+        </p>
       ) : null}
 
       {/* bulk action bar — only appears with a selection, never a hover reveal */}
@@ -329,14 +387,15 @@ export function KvTable({
                     </>
                   ) : null}
                 </th>
-                <th className={dense ? undefined : "w-[28rem]"}>Key</th>
+                <th className={nameWidth}>{showValues ? "Name" : "Key"}</th>
+                {showValues && !narrow ? <th>Value</th> : null}
                 {showEnvs ? <th className="w-32">Environments</th> : null}
                 {showMeta ? <th className="w-14">Ver</th> : null}
                 {showMeta ? <th className="w-32">Last change</th> : null}
-                <th className={cn("w-12", dense && "!pr-4 md:!pr-6")}>
+                <th className={cn(showValues ? "w-20" : "w-12", (dense || showValues) && "!pr-4 md:!pr-6")}>
                   <span className="sr-only">Row actions</span>
                 </th>
-                {dense ? null : <th className="!pr-4 md:!pr-6" />}
+                {dense || showValues ? null : <th className="!pr-4 md:!pr-6" />}
               </tr>
             </thead>
             <tbody>
@@ -351,6 +410,8 @@ export function KvTable({
                   dense={dense}
                   showEnvs={showEnvs}
                   showMeta={showMeta}
+                  valueCell={showValues && !narrow ? null : undefined}
+                  flush={showValues}
                   currentEnv={currentEnv}
                   otherEnvs={otherEnvs}
                   across={across}
@@ -358,27 +419,65 @@ export function KvTable({
               ))}
               {sortedSecrets.map((name) => {
                 const path = join(folder, name);
-                return (
-                  <Row
-                    key={name}
-                    kind="secret"
-                    name={name}
-                    rawKey={name}
-                    path={path}
-                    selected={selectedPath === path}
-                    onOpen={() => onSelect(path)}
-                    checked={checked.has(path)}
-                    onCheck={() => toggleOne(path)}
-                    meta={rowMeta[path]}
-                    metaAvailable={metaAvailable}
-                    dense={dense}
-                    showEnvs={showEnvs}
-                    showMeta={showMeta}
-                    currentEnv={currentEnv}
-                    otherEnvs={otherEnvs}
-                    across={across}
-                    fullPath={`${mount}/${path}`}
+                const value = showValues ? values[path] : undefined;
+                const fields = shownFields(name);
+                const status = showValues ? (
+                  <ValueStatus
+                    value={value}
+                    total={fieldsOf(name).length}
+                    shown={fields.length}
+                    onRetry={onRetryValues}
                   />
+                ) : undefined;
+                return (
+                  <React.Fragment key={name}>
+                    <Row
+                      kind="secret"
+                      name={name}
+                      rawKey={name}
+                      path={path}
+                      selected={selectedPath === path}
+                      onOpen={() => onSelect(path)}
+                      checked={checked.has(path)}
+                      onCheck={() => toggleOne(path)}
+                      meta={rowMeta[path]}
+                      metaAvailable={metaAvailable}
+                      dense={dense}
+                      showEnvs={showEnvs}
+                      showMeta={showMeta}
+                      valueCell={narrow ? undefined : status}
+                      note={narrow ? status : undefined}
+                      flush={showValues}
+                      group={showValues}
+                      currentEnv={currentEnv}
+                      otherEnvs={otherEnvs}
+                      across={across}
+                      fullPath={`${mount}/${path}`}
+                    />
+                    {showValues && (value?.status ?? "loading") === "loading" ? (
+                      <tr aria-hidden>
+                        <td className={cn(cell, "!pl-4 md:!pl-6")} />
+                        <td className={cn(cell, "!pr-4 md:!pr-6")} colSpan={rowSpan}>
+                          <span className="flex h-9 items-center pl-6">
+                            <span className="block h-3 w-40 animate-pulse rounded bg-muted" />
+                          </span>
+                        </td>
+                      </tr>
+                    ) : null}
+                    {value?.status === "ok"
+                      ? fields.map((k) => (
+                          <FieldRow
+                            // Remounts on the toolbar toggle, which resets each value to it.
+                            key={`${k}:${revealAll}`}
+                            name={k}
+                            value={displayValue(value.data[k])}
+                            defaultShown={revealAll}
+                            stacked={narrow}
+                            span={valueSpan}
+                          />
+                        ))
+                      : null}
+                  </React.Fragment>
                 );
               })}
             </tbody>
@@ -418,10 +517,16 @@ export function KvTable({
   );
 }
 
-function summary(folders: number, secrets: number, filtered: boolean) {
+function summary(
+  folders: number,
+  secrets: number,
+  fields: number | null,
+  filtered: boolean,
+) {
   const parts = [];
   if (folders) parts.push(`${folders} folder${folders === 1 ? "" : "s"}`);
   if (secrets) parts.push(`${secrets} secret${secrets === 1 ? "" : "s"}`);
+  if (fields) parts.push(`${fields} field${fields === 1 ? "" : "s"}`);
   if (!parts.length) return "nothing here";
   return `${filtered ? "showing " : ""}${parts.join(" · ")}`;
 }
@@ -480,6 +585,10 @@ function Row({
   dense,
   showEnvs,
   showMeta,
+  valueCell,
+  note,
+  flush = false,
+  group = false,
   currentEnv,
   otherEnvs,
   across,
@@ -499,11 +608,22 @@ function Row({
   dense: boolean;
   showEnvs: boolean;
   showMeta: boolean;
+  /** Content of the Value column; undefined when the table has no such column. */
+  valueCell?: React.ReactNode;
+  /** Shown beside the name where there is no Value column (small screens). */
+  note?: React.ReactNode;
+  /** The actions column is the last one (no trailing spacer). */
+  flush?: boolean;
+  /** This row heads the field rows of one secret. */
+  group?: boolean;
   currentEnv?: EnvOption;
   otherEnvs: EnvOption[];
   across: CrossEnv;
 }) {
   const isFolder = kind === "folder";
+  let tone = "hover:bg-accent/45";
+  if (selected) tone = "bg-accent";
+  else if (group) tone = "bg-muted/50 hover:bg-accent/60";
   // ::after stretches over the whole <tr> (the nearest positioned ancestor), so
   // a click anywhere on the row opens it while the checkbox and copy stay live.
   const target =
@@ -535,10 +655,7 @@ function Row({
 
   return (
     <tr
-      className={cn(
-        "group/row relative",
-        selected ? "bg-accent" : "hover:bg-accent/45",
-      )}
+      className={cn("group/row relative", tone)}
     >
       <td className={cn(cell, "!pl-4 md:!pl-6")}>
         {isFolder ? (
@@ -560,11 +677,20 @@ function Row({
             {label}
           </Link>
         ) : (
-          <button type="button" onClick={onOpen} data-row-target className={cn(target, "w-full")}>
+          <button
+            type="button"
+            onClick={onOpen}
+            data-row-target
+            title={group ? `Open ${name}: edit, history, settings` : undefined}
+            className={cn(target, "w-full")}
+          >
             {label}
+            {note ? <span className="ml-auto shrink-0">{note}</span> : null}
           </button>
         )}
       </td>
+
+      {valueCell !== undefined ? <td className={cell}>{valueCell}</td> : null}
 
       {showEnvs ? (
         <td className={cell}>
@@ -608,14 +734,18 @@ function Row({
         </td>
       ) : null}
 
-      <td className={cn(cell, dense && "!pr-4 md:!pr-6")}>
+      <td className={cn(cell, (dense || flush) && "!pr-4 md:!pr-6")}>
         {fullPath ? (
-          <div className="relative z-10 flex justify-end transition-opacity duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus-within:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100">
-            <CopyButton value={fullPath} />
+          <div className="flex items-center justify-end gap-1">
+            <div className="relative z-10 transition-opacity duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus-within:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100">
+              <CopyButton value={fullPath} />
+            </div>
+            {/* Its fields are listed below, so the row needs to say it still opens. */}
+            {group ? <RowChevron /> : null}
           </div>
         ) : null}
       </td>
-      {dense ? null : <td className={cn(cell, "!pr-4 md:!pr-6")} />}
+      {dense || flush ? null : <td className={cn(cell, "!pr-4 md:!pr-6")} />}
     </tr>
   );
 }
