@@ -105,7 +105,7 @@ test("kv: deep-link straight to a secret resolves (no 404)", async ({ page }) =>
   await expect(page.getByText("version 1")).toBeVisible();
 });
 
-test("kv: a folder lists each secret's fields and values", async ({ page }) => {
+test("kv: a folder lists each secret's fields, and a value can be edited in place", async ({ page }) => {
   const folder = `table-${Date.now()}`;
   await page.goto("/");
   await page.fill("#token", TOKEN);
@@ -139,6 +139,83 @@ test("kv: a folder lists each secret's fields and values", async ({ page }) => {
   await expect(page.getByRole("rowheader", { name: "REGION" })).toHaveCount(0);
   await filter.fill("no-such-field");
   await expect(field).toHaveCount(0);
+  await filter.fill("");
+
+  // Escape leaves the value alone
+  await page.getByRole("button", { name: "Edit API_TOKEN" }).click();
+  await page.getByRole("textbox", { name: "API_TOKEN" }).fill("typed-then-cancelled");
+  await page.keyboard.press("Escape");
+  await expect(page.getByText(/unsaved change/)).toHaveCount(0);
+
+  // an edit is staged in its cell and written only by Save, as a new version
+  await page.getByRole("button", { name: "Edit API_TOKEN" }).click();
+  await page.getByRole("textbox", { name: "API_TOKEN" }).fill("rotated-value");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("1 unsaved change")).toBeVisible();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved 1 secret")).toBeVisible();
+
+  // the secret is at version 2 with the edit, and the field nobody touched intact
+  await page.getByRole("button", { name: /^app/ }).click();
+  await expect(page.getByText("version 2")).toBeVisible();
+  await page.getByRole("button", { name: "Show API_TOKEN" }).click();
+  await page.getByRole("button", { name: "Show REGION" }).click();
+  await expect(page.getByText("rotated-value")).toBeVisible();
+  await expect(page.getByText("eu-central-1")).toBeVisible();
+});
+
+test("kv: the fields table offers only what the token may do", async ({ page }) => {
+  const id = Date.now();
+  const project = `acl-${id}`;
+  const password = `pw-${id}`;
+  await page.goto("/");
+  await page.fill("#token", TOKEN);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  await baoPost(page, `secret/data/${project}/config`, { data: { PORT: "8080" } });
+  await baoPost(page, "sys/auth/userpass", { type: "userpass" }, [400]); // 400: already enabled
+  // one account may read the project's values, the other only see their names
+  for (const [name, data] of [["reader", '"read", "list"'], ["lister", '"list"']]) {
+    await baoPost(page, `sys/policies/acl/${name}-${id}`, {
+      policy:
+        `path "secret/data/${project}/*" { capabilities = [${data}] }\n` +
+        `path "secret/metadata/${project}/*" { capabilities = ["read", "list"] }`,
+    });
+    await baoPost(page, `auth/userpass/users/${name}-${id}`, {
+      password,
+      token_policies: `${name}-${id}`,
+    });
+  }
+  const signIn = async (user: string) => {
+    await page.context().clearCookies();
+    await page.goto("/ui2/login");
+    await page.selectOption("#method", "userpass");
+    await page.fill("#username", user);
+    await page.fill("#password", password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  };
+
+  // read-only: the value can be revealed, and nothing offers to change it
+  await signIn(`reader-${id}`);
+  await page.goto(`/ui2/secrets/secret/${project}`);
+  await page.getByRole("button", { name: "Show PORT" }).click();
+  await expect(page.getByText("8080")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Edit PORT/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Add field/ })).toHaveCount(0);
+
+  // list-only: the secret is named, its fields are not, and no read is even tried
+  await signIn(`lister-${id}`);
+  const reads: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes(`/api/bao/secret/data/${project}/`)) reads.push(r.url());
+  });
+  await page.goto(`/ui2/secrets/secret/${project}`);
+  await expect(page.getByRole("button", { name: /^config/ })).toBeVisible();
+  await expect(page.getByText("No read access")).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "PORT" })).toHaveCount(0);
+  expect(reads).toEqual([]);
 });
 
 test("kv: another environment sits beside this one, field by field", async ({ page }) => {

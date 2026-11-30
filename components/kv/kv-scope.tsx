@@ -10,6 +10,7 @@ import { ColorDot } from "@/components/label-editor";
 import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 import { secretsHref } from "@/lib/secrets-href";
+import { useUnsavedGuard } from "@/lib/unsaved";
 
 export type EnvOption = {
   mount: string;
@@ -65,6 +66,8 @@ export function KvScopeBar({
   actions?: React.ReactNode;
 }) {
   const router = useRouter();
+  // These menus navigate by code, which the link guard cannot see.
+  const guard = useUnsavedGuard();
   const current = envs.find((e) => e.mount === mount);
   const projectSeg = segments[0];
   const projectOpt = projects.find((p) => p.project === projectSeg);
@@ -120,7 +123,7 @@ export function KvScopeBar({
                         current={p.project === projectSeg}
                         onSelect={() => {
                           close();
-                          router.push(secretsHref(mount, p.project) + queryFor(mount));
+                          guard(() => router.push(secretsHref(mount, p.project) + queryFor(mount)));
                         }}
                       >
                         <ColorDot color={p.color} className="size-2 shrink-0" />
@@ -177,7 +180,7 @@ export function KvScopeBar({
                       current={env.mount === mount}
                       onSelect={() => {
                         close();
-                        router.push(hrefFor(env.mount));
+                        guard(() => router.push(hrefFor(env.mount)));
                       }}
                     >
                       <ColorDot color={env.color} className="size-2 shrink-0" />

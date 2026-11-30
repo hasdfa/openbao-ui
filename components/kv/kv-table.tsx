@@ -21,17 +21,36 @@ import { CopyButton } from "@/components/copy-button";
 import { ColorDot } from "@/components/label-editor";
 import { displayValue } from "@/components/kv/kv-fields";
 import {
+  AddFieldRow,
   type CellState,
   type ColumnListing,
   EnvHeading,
   FieldRow,
+  NewFieldRow,
+  SaveBar,
   ValueStatus,
 } from "@/components/kv/kv-field-rows";
 import { RowChevron, type EnvOption } from "@/components/kv/kv-scope";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
-import { KV_FOLDER_VALUES_LIMIT, type KvFolderValue, type KvRowMeta } from "@/lib/kv";
+import {
+  KV_FOLDER_VALUES_LIMIT,
+  useKvSaveFields,
+  type KvFolderValue,
+  type KvRowMeta,
+} from "@/lib/kv";
+import {
+  draftId,
+  dropMount,
+  planWrites,
+  secretId,
+  settleEdits,
+  type Edits,
+  type PlanError,
+} from "@/lib/kv-drafts";
 import { usePreferences } from "@/lib/preferences";
+import { toast } from "@/lib/toast";
+import { useUnsaved } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 import { secretsHref } from "@/lib/secrets-href";
 
@@ -51,6 +70,8 @@ export type ValueColumn = {
   /** Loaded values by secret path. */
   values: Record<string, KvFolderValue>;
 };
+
+const NO_EDITS: Edits = { drafts: {}, newKeys: [] };
 
 const join = (...parts: string[]) =>
   parts.filter(Boolean).join("/").replace(/\/+/g, "/");
@@ -210,6 +231,77 @@ export function KvTable({
   const visibleFolders = folders.filter(match);
   const visibleSecrets = secrets.filter((s) => match(s) || fieldsOf(s).some(match));
 
+  // --- staged edits: typed into cells, written only by Save ---
+  const [edits, setEdits] = React.useState<Edits>(NO_EDITS);
+  const [saveErrors, setSaveErrors] = React.useState<PlanError[]>([]);
+  const nextKeyId = React.useRef(0);
+  const saveFields = useKvSaveFields();
+  // Opening a secret swaps this table for the list rail; staged edits go with it
+  // (the unsaved-changes prompt has already asked).
+  const [wasCompact, setWasCompact] = React.useState(compact);
+  if (wasCompact !== compact) {
+    setWasCompact(compact);
+    setEdits(NO_EDITS);
+    setSaveErrors([]);
+  }
+  const shownMounts = new Set(cols.map((c) => c.env.mount));
+  const drafts = Object.values(edits.drafts).filter((d) => shownMounts.has(d.mount));
+  const changeCount = drafts.length + edits.newKeys.length;
+  useUnsaved(changeCount > 0);
+
+  const byMount: Record<string, Record<string, KvFolderValue>> = Object.create(null);
+  for (const c of cols) byMount[c.env.mount] = c.values;
+  const newKeysShown = edits.newKeys.map((n) => ({
+    ...n,
+    values: Object.fromEntries(Object.entries(n.values).filter(([m, v]) => shownMounts.has(m) && v !== "")),
+  }));
+  const touchedSecrets = new Set([
+    ...drafts.map((d) => secretId(d.mount, d.path)),
+    ...newKeysShown.flatMap((n) => Object.keys(n.values).map((m) => secretId(m, n.path))),
+  ]).size;
+
+  /** `base` is the secret's version when the cell's editor was opened. */
+  function stage(mount: string, path: string, key: string, value: string | null, base = 0) {
+    setSaveErrors([]);
+    setEdits((prev) => {
+      const next = { ...prev.drafts };
+      const id = draftId(mount, path, key);
+      const current = byMount[mount]?.[path];
+      if (value === null || current?.status !== "ok") delete next[id];
+      else {
+        const stored = Object.hasOwn(current.data, key) ? displayValue(current.data[key]) : undefined;
+        // Typing the stored value back is not a change.
+        if (value === stored) delete next[id];
+        // Re-editing a staged value keeps the version it was first typed against.
+        else next[id] = { mount, path, key, value, base: prev.drafts[id]?.base ?? base };
+      }
+      return { ...prev, drafts: next };
+    });
+  }
+
+  async function saveAll() {
+    const sent = { drafts, newKeys: newKeysShown };
+    const plan = planWrites({
+      ...sent,
+      values: byMount,
+      isV2: (m) => cols.find((c) => c.env.mount === m)?.env.v2 ?? false,
+    });
+    if (plan.errors.length) return setSaveErrors(plan.errors);
+    const failed = await saveFields.mutateAsync(plan.writes);
+    // What was written is done; what failed stays in its cells to retry or undo.
+    setEdits((prev) => settleEdits(prev, sent, failed));
+    setSaveErrors(failed.map((f) => ({ path: f.path, mount: f.mount, message: `${f.path}: ${f.message}` })));
+    const done = plan.writes.length - failed.length;
+    if (done) toast.success(`Saved ${done} secret${done === 1 ? "" : "s"}`);
+  }
+
+  // A column that leaves the screen takes its staged edits with it, so nothing
+  // unseen is ever saved or silently kept.
+  function toggleSide(m: string) {
+    if (sideMounts.includes(m)) setEdits((prev) => dropMount(prev, m));
+    onToggleSide(m);
+  }
+
   // Folders always lead — a file browser that reorders its directories on sort
   // makes the tree harder to hold in your head, not easier.
   const sortedFolders = [...visibleFolders].sort((a, b) => a.localeCompare(b));
@@ -294,6 +386,7 @@ export function KvTable({
   let nameWidth: string | undefined;
   if (!dense) nameWidth = "w-[28rem]";
   if (!dense && showValues) nameWidth = multi ? "w-[17rem]" : "w-[22rem]";
+  const envLabel = (m: string) => cols.find((c) => c.env.mount === m)?.env.name ?? m;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -405,7 +498,7 @@ export function KvTable({
                         key={env.mount}
                         current={on}
                         disabled={!on && sideMounts.length >= maxSideMounts}
-                        onSelect={() => onToggleSide(env.mount)}
+                        onSelect={() => toggleSide(env.mount)}
                       >
                         <ColorDot color={env.color} className="size-2 shrink-0" />
                         <span className={cn("min-w-0 flex-1 truncate", !env.labeled && "font-mono text-[13px]")}>
@@ -434,6 +527,27 @@ export function KvTable({
           Fields and values are listed for folders of up to {KV_FOLDER_VALUES_LIMIT} secrets.
           Open a secret to see its fields.
         </p>
+      ) : null}
+
+      {changeCount > 0 ? (
+        <SaveBar
+          changes={changeCount}
+          secrets={touchedSecrets}
+          unversioned={cols.some(
+            (c) =>
+              !c.env.v2 &&
+              (drafts.some((d) => d.mount === c.env.mount) ||
+                newKeysShown.some((n) => c.env.mount in n.values)),
+          )}
+          errors={saveErrors}
+          envName={envLabel}
+          pending={saveFields.isPending}
+          onSave={saveAll}
+          onDiscard={() => {
+            setEdits(NO_EDITS);
+            setSaveErrors([]);
+          }}
+        />
       ) : null}
 
       {/* bulk action bar — only appears with a selection, never a hover reveal */}
@@ -531,10 +645,16 @@ export function KvTable({
                 const state = (c: ValueColumn, k: string): CellState => {
                   const v = c.values[path];
                   if (v?.status !== "ok") return { kind: "none" };
+                  // Small screens read; editing there is the secret's own page.
+                  const editable = v.canEdit && !narrow && !saveFields.isPending;
                   return Object.hasOwn(v.data, k)
-                    ? { kind: "value", text: displayValue(v.data[k]) }
-                    : { kind: "missing" };
+                    ? { kind: "value", text: displayValue(v.data[k]), editable, version: v.version }
+                    : { kind: "missing", editable, version: v.version };
                 };
+                const canAdd = cols.map((c) => {
+                  const v = c.values[path];
+                  return v?.status === "ok" && v.canEdit && !narrow && !saveFields.isPending;
+                });
                 const statuses = cols.map((c) => {
                   const v = c.values[path];
                   const has = v?.status === "ok" ? Object.keys(v.data) : [];
@@ -597,12 +717,56 @@ export function KvTable({
                         name={k}
                         envs={envs}
                         cells={cols.map((c) => state(c, k))}
+                        drafts={cols.map((c) => edits.drafts[draftId(c.env.mount, path, k)]?.value)}
                         defaultShown={revealAll}
                         stacked={narrow}
                         span={valueSpan}
                         trailing={multi}
+                        onStage={(m, v, base) => stage(m, path, k, v, base)}
+                        onRevert={(m) => stage(m, path, k, null)}
                       />
                     ))}
+                    {edits.newKeys
+                      .filter((n) => n.path === path)
+                      .map((n) => (
+                        <NewFieldRow
+                          key={n.id}
+                          row={n}
+                          envs={envs}
+                          editable={canAdd}
+                          stacked={narrow}
+                          span={valueSpan}
+                          trailing={multi}
+                          onChange={(next) => {
+                            setSaveErrors([]);
+                            setEdits((prev) => ({
+                              ...prev,
+                              newKeys: prev.newKeys.map((x) => (x.id === n.id ? next : x)),
+                            }));
+                          }}
+                          onRemove={() =>
+                            setEdits((prev) => ({
+                              ...prev,
+                              newKeys: prev.newKeys.filter((x) => x.id !== n.id),
+                            }))
+                          }
+                        />
+                      ))}
+                    {canAdd.some(Boolean) && !q ? (
+                      <AddFieldRow
+                        secret={name}
+                        span={rowSpan}
+                        onAdd={() =>
+                          setEdits((prev) => ({
+                            ...prev,
+                            newKeys: [
+                              ...prev.newKeys,
+                              { id: `new-${nextKeyId.current++}`, path, name: "", values: {} },
+                            ],
+                          }))
+                        }
+                      />
+                    ) : null}
                   </React.Fragment>
                 );
               })}

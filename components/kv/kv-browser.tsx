@@ -312,7 +312,7 @@ function ScopedKvBrowser({
           queryFor={queryFor}
           actions={
             canCreate ? (
-              <Button size="sm" onClick={() => setCreating(true)}>
+              <Button size="sm" onClick={() => guard(() => setCreating(true))}>
                 <Plus /> New secret
               </Button>
             ) : null
@@ -380,7 +380,7 @@ function ScopedKvBrowser({
                 setDeleteError(null);
                 setDeleting(paths);
               }}
-              onNewSecret={canCreate ? () => setCreating(true) : undefined}
+              onNewSecret={canCreate ? () => guard(() => setCreating(true)) : undefined}
               canDelete={canDelete}
               filter={filter}
               onFilterChange={setFilter}

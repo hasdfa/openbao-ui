@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, Lock } from "lucide-react";
+import { Eye, EyeOff, Lock, Plus, Undo2, X } from "lucide-react";
 import * as React from "react";
 
 import { CopyButton } from "@/components/copy-button";
@@ -8,10 +8,11 @@ import { ColorDot } from "@/components/label-editor";
 import { type EnvOption } from "@/components/kv/kv-scope";
 import { Button } from "@/components/ui/button";
 import { type KvFolderValue } from "@/lib/kv";
+import { type NewKey, type PlanError } from "@/lib/kv-drafts";
 import { cn } from "@/lib/utils";
 
 // The rows under a secret in the folder table: one per field, one value cell per
-// environment shown.
+// environment shown. Edits are staged in the table and written only on Save.
 
 export const fieldCell = "border-b px-2 py-0 align-middle";
 
@@ -94,50 +95,146 @@ export type ColumnListing = "ok" | "loading" | "unreachable" | "too-many";
 export type CellState =
   /** No readable secret in this environment: the header row says why. */
   | { kind: "none" }
-  /** The secret is readable there but has no such field. */
-  | { kind: "missing" }
-  | { kind: "value"; text: string };
+  /** `version` is the secret's version this cell was drawn from. */
+  | { kind: "missing"; editable: boolean; version: number }
+  | { kind: "value"; text: string; editable: boolean; version: number };
 
-/** One value: masked until revealed, and copyable. */
+/**
+ * One value: masked until revealed, copyable, and, where the token may write,
+ * editable in place. Committing an edit stages it; nothing is written here.
+ */
 function ValueCell({
   name,
   where,
   state,
+  draft,
   defaultShown,
   big,
   quietActions,
+  onStage,
+  onRevert,
 }: {
   name: string;
   /** " in Staging" when several environments are shown, else "". */
   where: string;
   state: CellState;
+  draft?: string;
   defaultShown: boolean;
   /** 44px controls for touch. */
   big: boolean;
   /** Several values per row: show/copy appear with the pointer or focus. */
   quietActions: boolean;
+  /** `base` is the version the editor was opened on. */
+  onStage: (value: string, base: number) => void;
+  onRevert: () => void;
 }) {
   const [shown, setShown] = React.useState(defaultShown);
+  const [text, setText] = React.useState<string | null>(null); // non-null while editing
+  const base = React.useRef(0);
+  // Removing a focused textarea fires blur: the first way out wins.
+  const closed = React.useRef(true);
+  const refocus = React.useRef(false);
+  const editButton = React.useRef<HTMLButtonElement>(null);
+  const staged = draft !== undefined;
+  // The editor and the Undo button both disappear under the keyboard's focus.
+  React.useEffect(() => {
+    if (text === null && refocus.current) {
+      refocus.current = false;
+      editButton.current?.focus();
+    }
+  }, [text, staged]);
   if (state.kind === "none") return null;
 
   const stored = state.kind === "value" ? state.text : undefined;
+  const current = draft ?? stored ?? "";
   const size = big ? "size-11" : "size-8";
-  const visible = shown && stored !== undefined;
+
+  function close(next: string | null, byKey: boolean) {
+    if (closed.current) return;
+    closed.current = true;
+    refocus.current = byKey;
+    setText(null);
+    // Leaving an untouched field is not an edit; Enter on an empty new cell is.
+    if (next !== null && (next !== current || (byKey && !staged && stored === undefined))) {
+      onStage(next, base.current);
+    }
+  }
+
+  if (text !== null) {
+    const multiline = current.includes("\n");
+    return (
+      <textarea
+        autoFocus
+        value={text}
+        rows={Math.min(8, text.split("\n").length)}
+        aria-label={`${name}${where}`}
+        onChange={(e) => setText(e.target.value)}
+        onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
+        onBlur={() => close(text, false)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape") close(null, true);
+          else if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey) && !e.shiftKey) {
+            e.preventDefault();
+            close(text, true);
+          }
+        }}
+        className="my-1 block w-full resize-none rounded-md border border-ring bg-background px-1.5 py-1 font-mono text-sm outline-none ring-2 ring-ring/40"
+      />
+    );
+  }
+
+  const visible = staged || (shown && stored !== undefined);
   let body: React.ReactNode = "••••••••••";
-  if (visible) body = stored || <span className="italic text-muted-foreground/60">empty</span>;
+  if (visible) body = current || <span className="italic text-muted-foreground/60">empty</span>;
   else if (stored === undefined) body = <span className="text-muted-foreground/50">—</span>;
+  let hint = "Edit";
+  if (staged) hint = "Not saved yet. Click to edit.";
+  else if (stored === undefined) hint = "Add a value";
+  const look = cn(
+    "block min-w-0 flex-1 rounded px-1.5 py-1 text-left font-mono text-muted-foreground",
+    visible ? "max-h-40 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate",
+    staged && "bg-amber-500/10 text-foreground ring-1 ring-inset ring-amber-500/40",
+  );
 
   return (
     <div className="relative -mx-1.5 flex min-w-0 items-center gap-0.5">
-      <span
-        className={cn(
-          "block min-w-0 flex-1 rounded px-1.5 py-1 text-left font-mono text-muted-foreground",
-          visible ? "max-h-40 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate",
-        )}
-      >
-        {body}
-      </span>
-      {stored !== undefined ? (
+      {state.editable ? (
+        <button
+          ref={editButton}
+          type="button"
+          onClick={() => {
+            base.current = state.version;
+            closed.current = false;
+            setText(current);
+          }}
+          title={hint}
+          aria-label={`Edit ${name}${where}`}
+          className={cn(
+            look,
+            "cursor-text transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          )}
+        >
+          {body}
+        </button>
+      ) : (
+        <span className={look}>{body}</span>
+      )}
+      {staged ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className={size}
+          onClick={() => {
+            refocus.current = true;
+            onRevert();
+          }}
+          title="Undo this change"
+          aria-label={`Undo change to ${name}${where}`}
+        >
+          <Undo2 />
+        </Button>
+      ) : stored !== undefined ? (
         <span
           className={cn(
             "flex shrink-0",
@@ -169,14 +266,18 @@ export function FieldRow({
   name,
   envs,
   cells,
+  drafts,
   defaultShown,
   stacked,
   span,
   trailing,
+  onStage,
+  onRevert,
 }: {
   name: string;
   envs: EnvOption[];
   cells: CellState[];
+  drafts: (string | undefined)[];
   defaultShown: boolean;
   /** Small screens: the value sits under the key instead of beside it. */
   stacked: boolean;
@@ -184,15 +285,20 @@ export function FieldRow({
   span: number;
   /** An empty cell closes the row (the table has a separate actions column). */
   trailing: boolean;
+  onStage: (mount: string, value: string, base: number) => void;
+  onRevert: (mount: string) => void;
 }) {
   const cellFor = (i: number) => (
     <ValueCell
       name={name}
       where={envs.length > 1 ? ` in ${envs[i].name}` : ""}
       state={cells[i]}
+      draft={drafts[i]}
       defaultShown={defaultShown}
       big={stacked}
       quietActions={envs.length > 1}
+      onStage={(v, base) => onStage(envs[i].mount, v, base)}
+      onRevert={() => onRevert(envs[i].mount)}
     />
   );
   return (
@@ -219,6 +325,165 @@ export function FieldRow({
           ))}
       {trailing && !stacked ? <td className={cn(fieldCell, "!pr-4 md:!pr-6")} /> : null}
     </tr>
+  );
+}
+
+/** A field being added: its name, and a value for each environment that can take it. */
+export function NewFieldRow({
+  row,
+  envs,
+  editable,
+  stacked,
+  span,
+  trailing,
+  onChange,
+  onRemove,
+}: {
+  row: NewKey;
+  envs: EnvOption[];
+  editable: boolean[];
+  stacked: boolean;
+  span: number;
+  trailing: boolean;
+  onChange: (next: NewKey) => void;
+  onRemove: () => void;
+}) {
+  const field =
+    "h-8 w-full min-w-0 rounded-md border bg-background px-2 font-mono text-sm outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40";
+  const valueFor = (i: number) =>
+    editable[i] ? (
+      <input
+        value={row.values[envs[i].mount] ?? ""}
+        onChange={(e) =>
+          onChange({ ...row, values: { ...row.values, [envs[i].mount]: e.target.value } })
+        }
+        onKeyDown={(e) => e.stopPropagation()}
+        placeholder={envs.length > 1 ? `Value in ${envs[i].name}` : "Value"}
+        aria-label={`Value${envs.length > 1 ? ` in ${envs[i].name}` : ""}`}
+        className={field}
+      />
+    ) : null;
+  return (
+    <tr data-field-row className="bg-amber-500/5">
+      <td className={cn(fieldCell, "!pl-4 md:!pl-6")} />
+      <th scope="row" colSpan={stacked ? 2 : 1} className={cn(fieldCell, "font-normal", stacked && "!pr-4")}>
+        <span className="flex min-w-0 flex-col gap-1.5 py-1.5 pl-6">
+          <span className="flex min-w-0 items-center gap-1">
+            <input
+              autoFocus
+              value={row.name}
+              onChange={(e) => onChange({ ...row, name: e.target.value })}
+              onKeyDown={(e) => e.stopPropagation()}
+              placeholder="FIELD_NAME"
+              aria-label="New field name"
+              className={field}
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              className={stacked ? "size-11 shrink-0" : "size-8 shrink-0"}
+              onClick={onRemove}
+              title="Remove this new field"
+              aria-label="Remove this new field"
+            >
+              <X />
+            </Button>
+          </span>
+          {stacked ? valueFor(0) : null}
+        </span>
+      </th>
+      {stacked
+        ? null
+        : envs.map((env, i) => (
+            <td key={env.mount} colSpan={span} className={cn(fieldCell, !trailing && "!pr-4 md:!pr-6")}>
+              {valueFor(i)}
+            </td>
+          ))}
+      {trailing && !stacked ? <td className={cn(fieldCell, "!pr-4 md:!pr-6")} /> : null}
+    </tr>
+  );
+}
+
+export function AddFieldRow({
+  secret,
+  span,
+  onAdd,
+}: {
+  secret: string;
+  span: number;
+  onAdd: () => void;
+}) {
+  return (
+    <tr data-field-row>
+      <td className={cn(fieldCell, "!pl-4 md:!pl-6")} />
+      <td colSpan={span} className={cn(fieldCell, "!pr-4 md:!pr-6")}>
+        <button
+          type="button"
+          onClick={onAdd}
+          aria-label={`Add field to ${secret}`}
+          className="ml-4 flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <Plus className="size-3.5" /> Add field
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+/** Staged edits: what is pending, why a save was refused, and the two ways out. */
+export function SaveBar({
+  changes,
+  secrets,
+  errors,
+  unversioned,
+  envName,
+  pending,
+  onSave,
+  onDiscard,
+}: {
+  changes: number;
+  secrets: number;
+  /** Some of it goes to KV v1, which keeps no history to go back to. */
+  unversioned: boolean;
+  errors: PlanError[];
+  envName: (mount: string) => string;
+  pending: boolean;
+  onSave: () => void;
+  onDiscard: () => void;
+}) {
+  return (
+    <div className="border-b bg-amber-500/10 px-4 py-2 md:px-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-sm font-medium tabular-nums">
+          {changes} unsaved change{changes === 1 ? "" : "s"}
+          <span className="font-normal text-muted-foreground">
+            {" "}
+            in {secrets} secret{secrets === 1 ? "" : "s"}.{" "}
+            {unversioned
+              ? "KV v1 keeps no history: saving replaces what is stored."
+              : "Saving writes a new version of each."}
+          </span>
+        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={onDiscard} disabled={pending}>
+            Discard
+          </Button>
+          <Button size="sm" onClick={onSave} disabled={pending}>
+            {pending ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
+      </div>
+      {errors.length ? (
+        <ul role="alert" className="mt-1.5 flex flex-col gap-0.5 text-sm text-destructive">
+          {errors.map((e, i) => (
+            <li key={i}>
+              {e.mount ? <span className="font-medium">{envName(e.mount)}: </span> : null}
+              {e.message}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
