@@ -12,7 +12,7 @@ import {
   type EnvOption,
   type EnvPresence,
 } from "@/components/kv/kv-scope";
-import { KvTable, type CrossEnv, type Sort } from "@/components/kv/kv-table";
+import { KvTable, type CrossEnv, type Sort, type ValueColumn } from "@/components/kv/kv-table";
 import { SecretDetail } from "@/components/kv/secret-detail";
 import {
   EditorHandle,
@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BaoError, baoFetch } from "@/lib/bao-client";
 import {
+  KV_FOLDER_VALUES_LIMIT,
   useKvBulkDelete,
   useKvFolderValues,
   useKvIsV2,
@@ -42,6 +43,18 @@ import { useUnsavedGuard } from "@/lib/unsaved";
 
 const join = (...parts: string[]) =>
   parts.filter(Boolean).join("/").replace(/\/+/g, "/");
+
+// The browsed environment plus this many beside it is what a desktop fits.
+const MAX_SIDE_ENVS = 3;
+
+/** What another environment's listing of this folder can vouch for. */
+function listingOf(there: CrossEnv[string] | undefined): ValueColumn["listing"] {
+  if (!there || there.loading) return "loading";
+  // Only a listing that answered can say a secret is absent.
+  if (!there.reachable) return "unreachable";
+  const secrets = [...there.keys].filter((k) => !k.endsWith("/")).length;
+  return secrets > KV_FOLDER_VALUES_LIMIT ? "too-many" : "ok";
+}
 
 export function KvBrowser({
   mount,
@@ -186,8 +199,69 @@ function ScopedKvBrowser({
     [keys, folder],
   );
   const rowMeta = useKvRowMeta(mount, secretPaths, isV2 && list.isSuccess);
+
+  // Environments shown beside this one live in the URL (?with=), like the open
+  // secret, so a side-by-side view can be shared and survives a reload.
+  const withParam = searchParams.get("with") ?? "";
+  const sideEnvs = React.useMemo(
+    () =>
+      withParam
+        .split(",")
+        .map((m) => otherEnvs.find((e) => e.mount === m))
+        .filter((e): e is EnvOption => !!e)
+        .slice(0, MAX_SIDE_ENVS),
+    [withParam, otherEnvs],
+  );
+  const toggleSide = React.useCallback(
+    (m: string) => {
+      const now = sideEnvs.map((e) => e.mount);
+      const next = now.includes(m) ? now.filter((x) => x !== m) : [...now, m];
+      const url = new URL(window.location.href);
+      if (next.length) url.searchParams.set("with", next.join(","));
+      else url.searchParams.delete("with");
+      window.history.replaceState(null, "", url);
+    },
+    [sideEnvs],
+  );
+
+  // Moving to another environment keeps the same set on screen: the one you
+  // came from takes the place of the one you went to.
+  const queryFor = (target: string) => {
+    if (sideEnvs.length === 0) return "";
+    const side = [mount, ...sideEnvs.map((e) => e.mount)].filter((m) => m !== target);
+    return `?with=${encodeURIComponent(side.slice(0, MAX_SIDE_ENVS).join(","))}`;
+  };
+
+  const valuesAvailable = list.isSuccess && secretPaths.length <= KV_FOLDER_VALUES_LIMIT;
+  const sideNames = (m: string) => across[m]?.keys ?? new Set<string>();
   // With a secret open the list is a narrow rail of names: no values, no reads.
-  const folderValues = useKvFolderValues(mount, secretPaths, list.isSuccess && !selected);
+  const folderValues = useKvFolderValues(
+    [
+      { mount, v2: isV2, paths: secretPaths },
+      ...sideEnvs.map((e) => ({
+        mount: e.mount,
+        v2: e.v2,
+        paths: [...sideNames(e.mount)].filter((k) => !k.endsWith("/")).map((k) => join(folder, k)),
+      })),
+    ],
+    valuesAvailable && !selected,
+  );
+  const currentEnv: EnvOption = envs.find((e) => e.mount === mount) ?? {
+    mount,
+    v2: isV2,
+    name: mount,
+    labeled: false,
+    color: null,
+  };
+  const columns: ValueColumn[] = [
+    { env: currentEnv, names: new Set(keys), listing: "ok", values: folderValues.values[mount] ?? {} },
+    ...sideEnvs.map((e): ValueColumn => ({
+      env: e,
+      names: sideNames(e.mount),
+      listing: listingOf(across[e.mount]),
+      values: folderValues.values[e.mount] ?? {},
+    })),
+  ];
 
   const presence = React.useMemo<Record<string, EnvPresence>>(() => {
     const out: Record<string, EnvPresence> = {
@@ -235,6 +309,7 @@ function ScopedKvBrowser({
           envs={envs}
           projects={projects}
           presence={presence}
+          queryFor={queryFor}
           actions={
             canCreate ? (
               <Button size="sm" onClick={() => setCreating(true)}>
@@ -294,9 +369,13 @@ function ScopedKvBrowser({
               across={across}
               rowMeta={rowMeta.meta}
               metaAvailable={rowMeta.available}
-              values={folderValues.values}
-              valuesAvailable={folderValues.available}
+              columns={columns}
+              valuesAvailable={valuesAvailable}
               onRetryValues={folderValues.retry}
+              sideMounts={sideEnvs.map((e) => e.mount)}
+              maxSideMounts={MAX_SIDE_ENVS}
+              onToggleSide={toggleSide}
+              linkQuery={queryFor(mount)}
               onDeleteRequest={(paths) => {
                 setDeleteError(null);
                 setDeleting(paths);

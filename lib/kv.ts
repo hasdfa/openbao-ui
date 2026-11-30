@@ -7,7 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { allows, usePathCaps } from "@/lib/acl";
+import { allows, pathCapsQuery } from "@/lib/acl";
 import { BaoError, baoFetch } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
 
@@ -374,7 +374,7 @@ export function useKvRowMeta(mount: string, paths: string[], enabled: boolean) {
   });
 }
 
-/** How many secrets a listing will read values for before showing names only. */
+/** How many secrets per environment a listing will read values for. */
 export const KV_FOLDER_VALUES_LIMIT = 25;
 
 export type KvFolderValue =
@@ -403,52 +403,63 @@ export function kvFolderValue(s: {
   return { status: s.readFailed ? "error" : "loading" };
 }
 
+/** One environment's secrets to read: the paths its own listing returned. */
+export type KvFolderTarget = { mount: string; v2: boolean; paths: string[] };
+
 /**
- * Current values of the secrets in one folder, so a listing can show fields and
- * values without opening each secret. Shares the `kv-secret` cache.
+ * Current values of the secrets in one folder, in one or more environments, so
+ * a listing can show fields and values without opening each secret. Shares the
+ * `kv-secret` cache. An environment with more secrets than the limit is skipped.
  *
  * Asks OpenBao which secrets the token may read (one request) and reads only
  * those. Reading blindly would log one denied request per secret for a person
  * who can list a folder but was only browsing it.
  */
-export function useKvFolderValues(mount: string, paths: string[], enabled: boolean) {
+export function useKvFolderValues(targets: KvFolderTarget[], enabled: boolean) {
   const { namespace } = useNamespace();
-  const v2 = useKvIsV2(mount);
-  const m = stripSlash(mount);
-  const active = enabled && v2 !== undefined && paths.length <= KV_FOLDER_VALUES_LIMIT;
-  const capPath = (path: string) =>
-    v2 ? `${m}/data/${stripSlash(path)}` : `${m}/${stripSlash(path)}`;
-  const caps = usePathCaps(active ? paths.map(capPath) : []);
+  const read = (enabled ? targets : [])
+    .filter((t) => t.paths.length > 0 && t.paths.length <= KV_FOLDER_VALUES_LIMIT)
+    .map((t) => {
+      const m = stripSlash(t.mount);
+      return {
+        mount: t.mount,
+        cells: t.paths.map((path) => {
+          const p = stripSlash(path);
+          return { m, p, path, v2: t.v2, cap: t.v2 ? `${m}/data/${p}` : `${m}/${p}` };
+        }),
+      };
+    });
+  // One check per environment: adding a column must not blank the others.
+  const caps = useQueries({
+    queries: read.map((t) => pathCapsQuery(namespace, t.cells.map((c) => c.cap))),
+  });
+  const cells = read.flatMap((t, i) => t.cells.map((c) => ({ ...c, mount: t.mount, caps: caps[i] })));
 
   return useQueries({
-    queries: paths.map((path) => {
-      const p = stripSlash(path);
-      return {
-        queryKey: ["kv-secret", namespace, m, p, "latest", v2],
-        enabled: active && allows(caps.data?.[capPath(path)], ["read"]),
-        staleTime: 30_000,
-        queryFn: () => throttled(() => readKvSecret(namespace, m, p, v2 === true)),
-      };
-    }),
+    queries: cells.map((c) => ({
+      queryKey: ["kv-secret", namespace, c.m, c.p, "latest", c.v2],
+      enabled: allows(c.caps.data?.[c.cap], ["read"]),
+      staleTime: 30_000,
+      queryFn: () => throttled(() => readKvSecret(namespace, c.m, c.p, c.v2)),
+    })),
     combine: (results) => {
-      // Secret names are arbitrary strings: no prototype to collide with.
-      const values: Record<string, KvFolderValue> = Object.create(null);
-      paths.forEach((path, i) => {
+      // Mount and secret names are arbitrary strings: no prototype to collide with.
+      const values: Record<string, Record<string, KvFolderValue>> = Object.create(null);
+      cells.forEach((c, i) => {
         const r = results[i];
-        values[path] = kvFolderValue({
+        (values[c.mount] ??= Object.create(null))[c.path] = kvFolderValue({
           // Keep cached data out of sight once a refetch has been refused.
           secret: r.isError ? undefined : r.data,
-          caps: caps.data?.[capPath(path)],
-          capsFailed: caps.isError,
+          caps: c.caps.data?.[c.cap],
+          capsFailed: c.caps.isError,
           readStatus: r.error instanceof BaoError ? r.error.status : undefined,
           readFailed: r.isError,
         });
       });
       return {
         values,
-        available: active,
         retry: () => {
-          if (caps.isError) void caps.refetch();
+          for (const c of caps) if (c.isError) void c.refetch();
           for (const r of results) if (r.isError) void r.refetch();
         },
       };

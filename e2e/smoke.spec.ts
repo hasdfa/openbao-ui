@@ -1,6 +1,25 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const TOKEN = process.env.E2E_TOKEN ?? "root";
+
+/**
+ * POST to OpenBao as the signed-in user, to set a test up. Runs in the page:
+ * the session cookie is Secure, which only the browser sends over http.
+ */
+async function baoPost(page: Page, path: string, body: unknown, alsoFine: number[] = []) {
+  const status = await page.evaluate(
+    async ([p, b]) =>
+      (
+        await fetch(`/ui2/api/bao/${p}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: b,
+        })
+      ).status,
+    [path, JSON.stringify(body)],
+  );
+  expect(status < 300 || alsoFine.includes(status), `POST ${path} -> ${status}`).toBeTruthy();
+}
 
 // Smoke test of the Phase 2 happy path against a live stack:
 // login -> overview status -> secret engines -> KV folder browser.
@@ -120,6 +139,40 @@ test("kv: a folder lists each secret's fields and values", async ({ page }) => {
   await expect(page.getByRole("rowheader", { name: "REGION" })).toHaveCount(0);
   await filter.fill("no-such-field");
   await expect(field).toHaveCount(0);
+});
+
+test("kv: another environment sits beside this one, field by field", async ({ page }) => {
+  const id = Date.now();
+  const side = `side-${id}`;
+  const project = `sbs-${id}`;
+  await page.goto("/");
+  await page.fill("#token", TOKEN);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  // a second environment; `config` differs by one field and `extra` exists only there
+  await baoPost(page, `sys/mounts/${side}`, { type: "kv", options: { version: "2" } });
+  await baoPost(page, `secret/data/${project}/config`, { data: { PORT: "8080", ONLY_HERE: "x" } });
+  await baoPost(page, `${side}/data/${project}/config`, { data: { PORT: "443" } });
+  await baoPost(page, `${side}/data/${project}/extra`, { data: { Z: "9" } });
+
+  await page.goto(`/ui2/secrets/secret/${project}?with=${side}`);
+  await expect(page.getByRole("columnheader", { name: side })).toBeVisible();
+  // a field the other environment lacks is a dash there, not a value
+  const lacking = page.getByRole("row", { name: /ONLY_HERE/ });
+  await expect(lacking).toBeVisible();
+  await expect(lacking.getByRole("button", { name: /^Show ONLY_HERE in/ })).toHaveCount(1);
+  // a secret only the other environment has still gets a row, and cannot be selected here
+  const elsewhere = page.getByRole("row", { name: /^extra/ });
+  await expect(elsewhere).toContainText("Not here");
+  await expect(elsewhere.getByRole("checkbox")).toHaveCount(0);
+
+  // the set of columns lives in the URL and follows the menu
+  await page.getByRole("button", { name: "Environments shown side by side" }).click();
+  await page.getByRole("menuitem", { name: side }).click();
+  await expect(page).not.toHaveURL(/with=/);
+  await expect(page.getByRole("columnheader", { name: side })).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /^extra/ })).toHaveCount(0);
 });
 
 test("structure: cross-environment tree shows a secret and its values", async ({ page }) => {

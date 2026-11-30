@@ -2,7 +2,10 @@
 
 import {
   ArrowDownAZ,
+  Check,
+  ChevronDown,
   Clock,
+  Columns3,
   Eye,
   EyeOff,
   FileKey,
@@ -17,9 +20,16 @@ import * as React from "react";
 import { CopyButton } from "@/components/copy-button";
 import { ColorDot } from "@/components/label-editor";
 import { displayValue } from "@/components/kv/kv-fields";
-import { FieldRow, ValueStatus } from "@/components/kv/kv-field-rows";
+import {
+  type CellState,
+  type ColumnListing,
+  EnvHeading,
+  FieldRow,
+  ValueStatus,
+} from "@/components/kv/kv-field-rows";
 import { RowChevron, type EnvOption } from "@/components/kv/kv-scope";
 import { Button } from "@/components/ui/button";
+import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
 import { KV_FOLDER_VALUES_LIMIT, type KvFolderValue, type KvRowMeta } from "@/lib/kv";
 import { usePreferences } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
@@ -31,6 +41,16 @@ export type CrossEnv = Record<
   string,
   { keys: Set<string>; loading: boolean; reachable: boolean }
 >;
+
+/** One environment shown as a column of values. */
+export type ValueColumn = {
+  env: EnvOption;
+  /** What this environment lists at the folder (folders end with "/"). */
+  names: Set<string>;
+  listing: ColumnListing;
+  /** Loaded values by secret path. */
+  values: Record<string, KvFolderValue>;
+};
 
 const join = (...parts: string[]) =>
   parts.filter(Boolean).join("/").replace(/\/+/g, "/");
@@ -89,9 +109,13 @@ export function KvTable({
   across,
   rowMeta,
   metaAvailable,
-  values,
+  columns,
   valuesAvailable,
   onRetryValues,
+  sideMounts,
+  maxSideMounts,
+  onToggleSide,
+  linkQuery,
   onDeleteRequest,
   canDelete = true,
   onNewSecret,
@@ -112,11 +136,17 @@ export function KvTable({
   across: CrossEnv;
   rowMeta: Record<string, KvRowMeta>;
   metaAvailable: boolean;
-  /** Loaded values by secret path. */
-  values: Record<string, KvFolderValue>;
+  /** Environments whose values are shown; the first is the one being browsed. */
+  columns: ValueColumn[];
   /** False when the folder holds too many secrets to read them all. */
   valuesAvailable: boolean;
   onRetryValues: () => void;
+  /** Other environments shown beside this one, and how many may be. */
+  sideMounts: string[];
+  maxSideMounts: number;
+  onToggleSide: (mount: string) => void;
+  /** Appended to folder links so the side-by-side set follows you down. */
+  linkQuery: string;
   onDeleteRequest: (paths: string[]) => void;
   /** false once OpenBao says the token can't delete here; hides bulk delete. */
   canDelete?: boolean;
@@ -134,11 +164,17 @@ export function KvTable({
   // A phone has no more room for the metadata columns than the split view does.
   const narrow = useNarrowViewport();
   const dense = compact || narrow;
-  const showEnvs = !dense && otherEnvs.length > 0;
-  const showMeta = !dense && isV2;
   // Fields and values sit under each secret, so nobody has to open `config` and
-  // then `secrets` to find one value. The split view keeps the plain list.
+  // then `secrets` to find one value. The split view keeps the plain list, and
+  // a phone has room for one environment.
   const showValues = valuesAvailable && !compact;
+  let cols: ValueColumn[] = [];
+  if (showValues) cols = narrow ? columns.slice(0, 1) : columns;
+  const multi = cols.length > 1;
+  // Per-secret columns describe the browsed environment only; with several
+  // side by side each one states its own status on the secret's row instead.
+  const showEnvs = !dense && !multi && otherEnvs.length > 0;
+  const showMeta = !dense && !multi && isV2;
 
   // The toolbar toggle sets the baseline; each value's eye flips that one.
   const { prefs } = usePreferences();
@@ -146,13 +182,26 @@ export function KvTable({
   const revealAll = revealChoice ?? prefs.revealSecrets;
 
   const folders = keys.filter((k) => k.endsWith("/"));
-  const secrets = keys.filter((k) => !k.endsWith("/"));
+  const own = keys.filter((k) => !k.endsWith("/"));
+  const here = new Set(own);
+  // Secrets that only another shown environment has still get a row: a missing
+  // secret is the first thing a side-by-side view is for.
+  const secrets = [
+    ...own,
+    ...new Set(
+      cols.slice(1).flatMap((c) => [...c.names].filter((k) => !k.endsWith("/") && !here.has(k))),
+    ),
+  ];
 
   const q = filter.trim().toLowerCase();
   const match = (k: string) => !q || k.toLowerCase().includes(q);
   const fieldsOf = (name: string) => {
-    const v = values[join(folder, name)];
-    return showValues && v?.status === "ok" ? Object.keys(v.data) : [];
+    const seen = new Set<string>();
+    for (const c of cols) {
+      const v = c.values[join(folder, name)];
+      if (v?.status === "ok") for (const k of Object.keys(v.data)) seen.add(k);
+    }
+    return [...seen];
   };
   // A secret that matches by name keeps all its fields; otherwise only the ones
   // that match, so a search for one field shows it and the secret it lives in.
@@ -177,7 +226,8 @@ export function KvTable({
 
   // Selection is resolved against what's actually on screen, so filtering or a
   // delete can't leave a phantom count behind — no pruning effect needed.
-  const secretPaths = new Set(sortedSecrets.map((s) => join(folder, s)));
+  const ownSorted = sortedSecrets.filter((s) => here.has(s));
+  const secretPaths = new Set(ownSorted.map((s) => join(folder, s)));
   const active = [...checked].filter((p) => secretPaths.has(p));
 
   // "/" jumps to the filter from anywhere on the page
@@ -217,8 +267,7 @@ export function KvTable({
     }
   }
 
-  const allChecked =
-    sortedSecrets.length > 0 && active.length === sortedSecrets.length;
+  const allChecked = ownSorted.length > 0 && active.length === ownSorted.length;
   const someChecked = active.length > 0 && !allChecked;
 
   function toggleAll() {
@@ -232,16 +281,19 @@ export function KvTable({
     });
   }
 
-  const nothingHere = keys.length === 0;
+  const nothingHere = keys.length === 0 && secrets.length === 0;
   const filteredOut = !nothingHere && sortedFolders.length + sortedSecrets.length === 0;
   const fieldCount = sortedSecrets.reduce((n, s) => n + shownFields(s).length, 0);
-  // A value runs on under the per-secret columns and the actions column, all
-  // empty on a field's row.
-  const valueSpan = 2 + (showEnvs ? 1 : 0) + (showMeta ? 2 : 0);
+  // With one environment its value runs on under the per-secret columns and the
+  // actions column, all empty on a field's row.
+  const valueSpan = multi ? 1 : 2 + (showEnvs ? 1 : 0) + (showMeta ? 2 : 0);
   // Everything right of the checkbox on a row that spans the table.
-  const rowSpan = narrow ? 2 : 1 + valueSpan;
+  let rowSpan = 1 + valueSpan;
+  if (narrow) rowSpan = 2;
+  else if (multi) rowSpan = cols.length + 2;
   let nameWidth: string | undefined;
-  if (!dense) nameWidth = showValues ? "w-[22rem]" : "w-[28rem]";
+  if (!dense) nameWidth = "w-[28rem]";
+  if (!dense && showValues) nameWidth = multi ? "w-[17rem]" : "w-[22rem]";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -321,13 +373,63 @@ export function KvTable({
             </Button>
           ) : null}
 
+          {showValues && !narrow && otherEnvs.length > 0 ? (
+            <Menu
+              label="Environments shown side by side"
+              width={280}
+              className="h-8 gap-2 px-3 text-xs font-medium"
+              trigger={
+                <>
+                  <Columns3 className="size-4 shrink-0" />
+                  Environments
+                  {multi ? (
+                    <span className="tabular-nums text-muted-foreground">{cols.length}</span>
+                  ) : null}
+                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-aria-expanded:rotate-180" />
+                </>
+              }
+            >
+              {() => (
+                <>
+                  <MenuLabel>Show beside {currentEnv?.name ?? mount}</MenuLabel>
+                  {otherEnvs.map((env) => {
+                    const on = sideMounts.includes(env.mount);
+                    const there = across[env.mount];
+                    let note: string | null = null;
+                    if (there && !there.loading) {
+                      if (!there.reachable) note = "no access";
+                      else if (there.keys.size === 0) note = "not here";
+                    }
+                    return (
+                      <MenuItem
+                        key={env.mount}
+                        current={on}
+                        disabled={!on && sideMounts.length >= maxSideMounts}
+                        onSelect={() => onToggleSide(env.mount)}
+                      >
+                        <ColorDot color={env.color} className="size-2 shrink-0" />
+                        <span className={cn("min-w-0 flex-1 truncate", !env.labeled && "font-mono text-[13px]")}>
+                          {env.name}
+                        </span>
+                        {note ? (
+                          <span className="shrink-0 text-[11px] text-muted-foreground">{note}</span>
+                        ) : null}
+                        {on ? <Check className="size-3.5 shrink-0 text-primary" /> : null}
+                      </MenuItem>
+                    );
+                  })}
+                </>
+              )}
+            </Menu>
+          ) : null}
+
           <span className="ml-auto whitespace-nowrap text-xs tabular-nums text-muted-foreground">
             {summary(sortedFolders.length, sortedSecrets.length, showValues ? fieldCount : null, !!q)}
           </span>
         </div>
       ) : null}
 
-      {!valuesAvailable && !compact && secrets.length > KV_FOLDER_VALUES_LIMIT ? (
+      {!valuesAvailable && !compact && own.length > KV_FOLDER_VALUES_LIMIT ? (
         <p className="border-b px-4 py-2 text-xs text-muted-foreground md:px-6">
           Fields and values are listed for folders of up to {KV_FOLDER_VALUES_LIMIT} secrets.
           Open a secret to see its fields.
@@ -370,7 +472,7 @@ export function KvTable({
             <thead>
               <tr className="[&>th]:sticky [&>th]:top-0 [&>th]:z-20 [&>th]:border-b [&>th]:bg-background [&>th]:px-2 [&>th]:py-2 [&>th]:text-left [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-wide [&>th]:text-muted-foreground">
                 <th className="w-10 !pl-4 md:!pl-6">
-                  {sortedSecrets.length ? (
+                  {ownSorted.length ? (
                     <>
                       <input
                         type="checkbox"
@@ -388,7 +490,11 @@ export function KvTable({
                   ) : null}
                 </th>
                 <th className={nameWidth}>{showValues ? "Name" : "Key"}</th>
-                {showValues && !narrow ? <th>Value</th> : null}
+                {narrow
+                  ? null
+                  : cols.map((c) => (
+                      <th key={c.env.mount}>{multi ? <EnvHeading env={c.env} /> : "Value"}</th>
+                    ))}
                 {showEnvs ? <th className="w-32">Environments</th> : null}
                 {showMeta ? <th className="w-14">Ver</th> : null}
                 {showMeta ? <th className="w-32">Last change</th> : null}
@@ -405,12 +511,12 @@ export function KvTable({
                   kind="folder"
                   name={name.replace(/\/$/, "")}
                   rawKey={name}
-                  href={secretsHref(mount, join(folder, name))}
+                  href={secretsHref(mount, join(folder, name)) + linkQuery}
                   path={join(folder, name)}
                   dense={dense}
                   showEnvs={showEnvs}
                   showMeta={showMeta}
-                  valueCell={showValues && !narrow ? null : undefined}
+                  valueCells={narrow ? undefined : cols.map(() => null)}
                   flush={showValues}
                   currentEnv={currentEnv}
                   otherEnvs={otherEnvs}
@@ -419,16 +525,31 @@ export function KvTable({
               ))}
               {sortedSecrets.map((name) => {
                 const path = join(folder, name);
-                const value = showValues ? values[path] : undefined;
+                const mine = here.has(name);
                 const fields = shownFields(name);
-                const status = showValues ? (
-                  <ValueStatus
-                    value={value}
-                    total={fieldsOf(name).length}
-                    shown={fields.length}
-                    onRetry={onRetryValues}
-                  />
-                ) : undefined;
+                const envs = cols.map((c) => c.env);
+                const state = (c: ValueColumn, k: string): CellState => {
+                  const v = c.values[path];
+                  if (v?.status !== "ok") return { kind: "none" };
+                  return Object.hasOwn(v.data, k)
+                    ? { kind: "value", text: displayValue(v.data[k]) }
+                    : { kind: "missing" };
+                };
+                const statuses = cols.map((c) => {
+                  const v = c.values[path];
+                  const has = v?.status === "ok" ? Object.keys(v.data) : [];
+                  return (
+                    <ValueStatus
+                      key={c.env.mount}
+                      value={v}
+                      listed={c.names.has(name)}
+                      listing={c.listing}
+                      total={has.length}
+                      shown={has.filter((k) => fields.includes(k)).length}
+                      onRetry={onRetryValues}
+                    />
+                  );
+                });
                 return (
                   <React.Fragment key={name}>
                     <Row
@@ -437,24 +558,29 @@ export function KvTable({
                       rawKey={name}
                       path={path}
                       selected={selectedPath === path}
-                      onOpen={() => onSelect(path)}
+                      onOpen={mine ? () => onSelect(path) : undefined}
                       checked={checked.has(path)}
-                      onCheck={() => toggleOne(path)}
+                      onCheck={mine ? () => toggleOne(path) : undefined}
                       meta={rowMeta[path]}
-                      metaAvailable={metaAvailable}
+                      metaAvailable={metaAvailable && mine}
                       dense={dense}
                       showEnvs={showEnvs}
                       showMeta={showMeta}
-                      valueCell={narrow ? undefined : status}
-                      note={narrow ? status : undefined}
+                      valueCells={showValues && !narrow ? statuses : undefined}
+                      note={showValues && narrow ? statuses[0] : undefined}
                       flush={showValues}
                       group={showValues}
                       currentEnv={currentEnv}
                       otherEnvs={otherEnvs}
                       across={across}
-                      fullPath={`${mount}/${path}`}
+                      fullPath={mine ? `${mount}/${path}` : undefined}
                     />
-                    {showValues && (value?.status ?? "loading") === "loading" ? (
+                    {cols.some(
+                      (c) =>
+                        c.listing === "ok" &&
+                        c.names.has(name) &&
+                        (c.values[path]?.status ?? "loading") === "loading",
+                    ) ? (
                       <tr aria-hidden>
                         <td className={cn(cell, "!pl-4 md:!pl-6")} />
                         <td className={cn(cell, "!pr-4 md:!pr-6")} colSpan={rowSpan}>
@@ -464,19 +590,19 @@ export function KvTable({
                         </td>
                       </tr>
                     ) : null}
-                    {value?.status === "ok"
-                      ? fields.map((k) => (
-                          <FieldRow
-                            // Remounts on the toolbar toggle, which resets each value to it.
-                            key={`${k}:${revealAll}`}
-                            name={k}
-                            value={displayValue(value.data[k])}
-                            defaultShown={revealAll}
-                            stacked={narrow}
-                            span={valueSpan}
-                          />
-                        ))
-                      : null}
+                    {fields.map((k) => (
+                      <FieldRow
+                        // Remounts on the toolbar toggle, which resets each value to it.
+                        key={`${k}:${revealAll}`}
+                        name={k}
+                        envs={envs}
+                        cells={cols.map((c) => state(c, k))}
+                        defaultShown={revealAll}
+                        stacked={narrow}
+                        span={valueSpan}
+                        trailing={multi}
+                      />
+                    ))}
                   </React.Fragment>
                 );
               })}
@@ -585,7 +711,7 @@ function Row({
   dense,
   showEnvs,
   showMeta,
-  valueCell,
+  valueCells,
   note,
   flush = false,
   group = false,
@@ -608,9 +734,9 @@ function Row({
   dense: boolean;
   showEnvs: boolean;
   showMeta: boolean;
-  /** Content of the Value column; undefined when the table has no such column. */
-  valueCell?: React.ReactNode;
-  /** Shown beside the name where there is no Value column (small screens). */
+  /** One cell per environment column; undefined when the table has none. */
+  valueCells?: React.ReactNode[];
+  /** Shown beside the name where there are no value columns (small screens). */
   note?: React.ReactNode;
   /** The actions column is the last one (no trailing spacer). */
   flush?: boolean;
@@ -623,7 +749,7 @@ function Row({
   const isFolder = kind === "folder";
   let tone = "hover:bg-accent/45";
   if (selected) tone = "bg-accent";
-  else if (group) tone = "bg-muted/50 hover:bg-accent/60";
+  else if (group) tone = cn("bg-muted/50", onOpen && "hover:bg-accent/60");
   // ::after stretches over the whole <tr> (the nearest positioned ancestor), so
   // a click anywhere on the row opens it while the checkbox and copy stay live.
   const target =
@@ -658,7 +784,7 @@ function Row({
       className={cn("group/row relative", tone)}
     >
       <td className={cn(cell, "!pl-4 md:!pl-6")}>
-        {isFolder ? (
+        {isFolder || !onCheck ? (
           <span className="block size-3.5" />
         ) : (
           <input
@@ -676,7 +802,7 @@ function Row({
           <Link href={href!} data-row-target className={target}>
             {label}
           </Link>
-        ) : (
+        ) : onOpen ? (
           <button
             type="button"
             onClick={onOpen}
@@ -687,10 +813,17 @@ function Row({
             {label}
             {note ? <span className="ml-auto shrink-0">{note}</span> : null}
           </button>
+        ) : (
+          // Only another environment has this secret: nothing to open here.
+          <span className="flex h-11 min-w-0 items-center gap-2 opacity-60">{label}</span>
         )}
       </td>
 
-      {valueCell !== undefined ? <td className={cell}>{valueCell}</td> : null}
+      {valueCells?.map((content, i) => (
+        <td key={i} className={cell}>
+          {content}
+        </td>
+      ))}
 
       {showEnvs ? (
         <td className={cell}>

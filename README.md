@@ -181,7 +181,8 @@ talks to OpenBao live through the proxy:
 - **Environments** — friendly names, colors, and shareable **env groups** layered
   on your KV mounts; create or disable an environment right from the UI
 - A folder lists **every field and value** of its secrets in one table, masked
-  until revealed and filterable by field name
+  until revealed and filterable by field name, with other **environments side
+  by side** as columns
 - **Compare** a secret path across environments side by side
 - Dashboards for **Transit, PKI, SSH, Database, and Cubbyhole**
 
