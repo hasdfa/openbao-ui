@@ -26,7 +26,8 @@ jobs:
 
   e2e:
     name: E2E (Playwright vs real OpenBao)
-    runs-on: ubuntu-latest
+    # Playwright 1.60 has no Chromium system packages for Ubuntu 26.04 (`ubuntu-latest`).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
