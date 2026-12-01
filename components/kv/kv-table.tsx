@@ -558,7 +558,16 @@ export function KvTable({
                       rawKey={name}
                       path={path}
                       selected={selectedPath === path}
-                      onOpen={mine ? () => onSelect(path) : undefined}
+                      onOpen={
+                        mine
+                          ? () => {
+                              // The rail beside an open secret filters by name only: a
+                              // secret found by one of its fields would drop out of it.
+                              if (!match(name)) onFilterChange("");
+                              onSelect(path);
+                            }
+                          : undefined
+                      }
                       checked={checked.has(path)}
                       onCheck={mine ? () => toggleOne(path) : undefined}
                       meta={rowMeta[path]}
@@ -803,16 +812,19 @@ function Row({
             {label}
           </Link>
         ) : onOpen ? (
-          <button
-            type="button"
-            onClick={onOpen}
-            data-row-target
-            title={group ? `Open ${name}: edit, history, settings` : undefined}
-            className={cn(target, "w-full")}
-          >
-            {label}
-            {note ? <span className="ml-auto shrink-0">{note}</span> : null}
-          </button>
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpen}
+              data-row-target
+              title={group ? `Open ${name}: edit, history, settings` : undefined}
+              className={cn(target, "flex-1")}
+            >
+              {label}
+            </button>
+            {/* Beside the button, not in it: the status can hold a Retry button. */}
+            {note ? <span className="shrink-0">{note}</span> : null}
+          </div>
         ) : (
           // Only another environment has this secret: nothing to open here.
           <span className="flex h-11 min-w-0 items-center gap-2 opacity-60">{label}</span>

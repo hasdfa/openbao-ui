@@ -223,12 +223,14 @@ async function readKvSecret(
   p: string,
   v2: boolean,
   version?: number,
+  signal?: AbortSignal,
 ): Promise<KvSecret> {
   if (v2) {
     const res = await baoFetch<{ data: KvSecret }>({
       path: `${m}/data/${p}`,
       namespace,
       query: version ? { version } : undefined,
+      signal,
     });
     return res.data;
   }
@@ -236,6 +238,7 @@ async function readKvSecret(
   const res = await baoFetch<{ data: Record<string, unknown> }>({
     path: `${m}/${p}`,
     namespace,
+    signal,
   });
   return {
     data: res.data ?? {},
@@ -312,10 +315,12 @@ export type KvRowMeta = { version: number; updated: string | null };
 const META_CONCURRENCY = 6;
 let metaInFlight = 0;
 const metaQueue: (() => void)[] = [];
-async function throttled<T>(fn: () => Promise<T>): Promise<T> {
+async function throttled<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (metaInFlight >= META_CONCURRENCY) await new Promise<void>((r) => metaQueue.push(r));
   metaInFlight++;
   try {
+    // Aborted while it waited its turn: nobody wants the answer any more.
+    signal?.throwIfAborted();
     return await fn();
   } finally {
     metaInFlight--;
@@ -417,6 +422,8 @@ export type KvFolderTarget = { mount: string; v2: boolean; paths: string[] };
  */
 export function useKvFolderValues(targets: KvFolderTarget[], enabled: boolean) {
   const { namespace } = useNamespace();
+  // An environment that is not wanted is not observed, which is what lets its
+  // queued reads be dropped.
   const read = (enabled ? targets : [])
     .filter((t) => t.paths.length > 0 && t.paths.length <= KV_FOLDER_VALUES_LIMIT)
     .map((t) => {
@@ -440,7 +447,10 @@ export function useKvFolderValues(targets: KvFolderTarget[], enabled: boolean) {
       queryKey: ["kv-secret", namespace, c.m, c.p, "latest", c.v2],
       enabled: allows(c.caps.data?.[c.cap], ["read"]),
       staleTime: 30_000,
-      queryFn: () => throttled(() => readKvSecret(namespace, c.m, c.p, c.v2)),
+      // Taking the signal lets TanStack abort these when the folder is left,
+      // so reads still waiting in the queue are never sent.
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        throttled(() => readKvSecret(namespace, c.m, c.p, c.v2, undefined, signal), signal),
     })),
     combine: (results) => {
       // Mount and secret names are arbitrary strings: no prototype to collide with.
@@ -458,9 +468,15 @@ export function useKvFolderValues(targets: KvFolderTarget[], enabled: boolean) {
       });
       return {
         values,
+        // `refetch` ignores `enabled`, so retry only what "Could not load" covers:
+        // a failed check first, and never a read OpenBao answered with 403 or 404.
         retry: () => {
-          for (const c of caps) if (c.isError) void c.refetch();
-          for (const r of results) if (r.isError) void r.refetch();
+          const failedChecks = caps.filter((c) => c.isError);
+          if (failedChecks.length) return failedChecks.forEach((c) => void c.refetch());
+          for (const r of results) {
+            const settled = r.error instanceof BaoError && [403, 404].includes(r.error.status);
+            if (r.isError && !settled) void r.refetch();
+          }
         },
       };
     },

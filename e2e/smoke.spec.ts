@@ -146,6 +146,12 @@ test("kv: a folder lists each secret's fields and values", async ({ page }) => {
   await expect(page.getByRole("rowheader", { name: "REGION" })).toHaveCount(0);
   await filter.fill("no-such-field");
   await expect(field).toHaveCount(0);
+
+  // opening a secret found by a field keeps it in the list beside its panel
+  await filter.fill("api_tok");
+  await page.getByRole("button", { name: /^app/ }).click();
+  await expect(page.getByText("version 1")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^app/ })).toBeVisible();
 });
 
 test("kv: another environment sits beside this one, field by field", async ({ page }) => {
