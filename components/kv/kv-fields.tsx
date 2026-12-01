@@ -11,7 +11,7 @@ import { CodeArea } from "@/components/kv/code-area";
 import { PARSE, STRINGIFY, type SecretFormat } from "@/lib/secret-formats";
 import { cn } from "@/lib/utils";
 
-function display(value: unknown): string {
+export function displayValue(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
@@ -32,7 +32,7 @@ export function KvValueViewer({
   return (
     <ul className="divide-y rounded-md border">
       {entries.map(([k, v]) => (
-        <ViewerRow key={k} name={k} value={display(v)} />
+        <ViewerRow key={k} name={k} value={displayValue(v)} />
       ))}
     </ul>
   );
@@ -46,7 +46,12 @@ function ViewerRow({ name, value }: { name: string; value: string }) {
       <span className="w-1/3 shrink-0 truncate font-mono font-medium">
         {name}
       </span>
-      <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+      <span
+        className={cn(
+          "min-w-0 flex-1 font-mono text-muted-foreground",
+          shown ? "max-h-40 overflow-auto whitespace-pre-wrap break-all" : "truncate",
+        )}
+      >
         {shown ? value : "••••••••••"}
       </span>
       <Button

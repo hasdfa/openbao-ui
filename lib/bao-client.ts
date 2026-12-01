@@ -35,6 +35,7 @@ export type BaoRequest = {
   namespace?: string;
   list?: boolean;
   query?: Record<string, string | number | undefined>;
+  signal?: AbortSignal;
 };
 
 export async function baoFetch<T = unknown>({
@@ -44,6 +45,7 @@ export async function baoFetch<T = unknown>({
   namespace,
   list,
   query,
+  signal,
 }: BaoRequest): Promise<T> {
   const params = new URLSearchParams();
   if (list) params.set("list", "true");
@@ -69,6 +71,7 @@ export async function baoFetch<T = unknown>({
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal,
   });
 
   const text = await res.text();
