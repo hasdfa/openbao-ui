@@ -105,7 +105,7 @@ function timeAgo(iso: string | null | undefined): string | null {
 }
 
 /** True below the `md` breakpoint, after mount. */
-function useNarrowViewport() {
+export function useNarrowViewport() {
   const [narrow, setNarrow] = React.useState(false);
   React.useEffect(() => {
     const mq = window.matchMedia("(max-width: 767px)");
@@ -466,7 +466,7 @@ export function KvTable({
             </Button>
           ) : null}
 
-          {showValues && !narrow && otherEnvs.length > 0 ? (
+          {!compact && !narrow && otherEnvs.length > 0 ? (
             <Menu
               label="Environments shown side by side"
               width={280}

@@ -3,22 +3,29 @@ import { expect, test, type Page } from "@playwright/test";
 const TOKEN = process.env.E2E_TOKEN ?? "root";
 
 /**
- * POST to OpenBao as the signed-in user, to set a test up. Runs in the page:
- * the session cookie is Secure, which only the browser sends over http.
+ * Call OpenBao as the signed-in user, to set a test up or clean up after it.
+ * Runs in the page: the session cookie is Secure, which only the browser sends
+ * over http. `alsoFine` lists statuses beyond 2xx that the test can live with.
  */
-async function baoPost(page: Page, path: string, body: unknown, alsoFine: number[] = []) {
+async function bao(
+  page: Page,
+  method: "POST" | "DELETE",
+  path: string,
+  body?: unknown,
+  alsoFine: number[] = [],
+) {
   const status = await page.evaluate(
-    async ([p, b]) =>
+    async ([m, p, b]) =>
       (
         await fetch(`/ui2/api/bao/${p}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: b,
+          method: m,
+          headers: b ? { "Content-Type": "application/json" } : undefined,
+          body: b ?? undefined,
         })
       ).status,
-    [path, JSON.stringify(body)],
+    [method, path, body === undefined ? null : JSON.stringify(body)] as const,
   );
-  expect(status < 300 || alsoFine.includes(status), `POST ${path} -> ${status}`).toBeTruthy();
+  expect(status < 300 || alsoFine.includes(status), `${method} ${path} -> ${status}`).toBeTruthy();
 }
 
 // Smoke test of the Phase 2 happy path against a live stack:
@@ -228,10 +235,10 @@ test("kv: another environment sits beside this one, field by field", async ({ pa
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
   // a second environment; `config` differs by one field and `extra` exists only there
-  await baoPost(page, `sys/mounts/${side}`, { type: "kv", options: { version: "2" } });
-  await baoPost(page, `secret/data/${project}/config`, { data: { PORT: "8080", ONLY_HERE: "x" } });
-  await baoPost(page, `${side}/data/${project}/config`, { data: { PORT: "443" } });
-  await baoPost(page, `${side}/data/${project}/extra`, { data: { Z: "9" } });
+  await bao(page, "POST", `sys/mounts/${side}`, { type: "kv", options: { version: "2" } });
+  await bao(page, "POST", `secret/data/${project}/config`, { data: { PORT: "8080", ONLY_HERE: "x" } });
+  await bao(page, "POST", `${side}/data/${project}/config`, { data: { PORT: "443" } });
+  await bao(page, "POST", `${side}/data/${project}/extra`, { data: { Z: "9" } });
 
   await page.goto(`/ui2/secrets/secret/${project}?with=${side}`);
   await expect(page.getByRole("columnheader", { name: side })).toBeVisible();
@@ -250,6 +257,52 @@ test("kv: another environment sits beside this one, field by field", async ({ pa
   await expect(page).not.toHaveURL(/with=/);
   await expect(page.getByRole("columnheader", { name: side })).toHaveCount(0);
   await expect(page.getByRole("row", { name: /^extra/ })).toHaveCount(0);
+
+  // a phone shows one environment, so it reads nothing from the others
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sideReads: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes(`/api/bao/${side}/data/`)) sideReads.push(r.url());
+  });
+  await page.goto(`/ui2/secrets/secret/${project}?with=${side}`);
+  await expect(page.getByRole("rowheader", { name: "ONLY_HERE" })).toBeVisible();
+  expect(sideReads).toEqual([]);
+
+  // later tests share this instance: leave it as it was found
+  await bao(page, "DELETE", `sys/mounts/${side}`);
+  await bao(page, "DELETE", `secret/metadata/${project}/config`);
+});
+
+test("kv: a folder too big to read is still a column beside a smaller one", async ({ page }) => {
+  const id = Date.now();
+  const side = `small-${id}`;
+  const project = `big-${id}`;
+  await page.goto("/");
+  await page.fill("#token", TOKEN);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  await bao(page, "POST", `sys/mounts/${side}`, { type: "kv", options: { version: "2" } });
+  const names = Array.from({ length: 26 }, (_, i) => `s${String(i).padStart(2, "0")}`);
+  for (const name of names) {
+    await bao(page, "POST", `secret/data/${project}/${name}`, { data: { A: "1" } });
+  }
+  await bao(page, "POST", `${side}/data/${project}/s00`, { data: { A: "2" } });
+
+  // alone, the big folder is the plain list of names with the reason why
+  await page.goto(`/ui2/secrets/secret/${project}`);
+  await expect(page.getByText(/listed for folders of up to 25 secrets/)).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "A" })).toHaveCount(0);
+
+  // beside the small one, its column says so and the small one still shows its field
+  await page.getByRole("button", { name: "Environments shown side by side" }).click();
+  await page.getByRole("menuitem", { name: side }).click();
+  await expect(page.getByRole("columnheader", { name: side })).toBeVisible();
+  await expect(page.getByText("Too many secrets here to list values").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: `Show A in ${side}` })).toHaveCount(1);
+
+  await bao(page, "DELETE", `sys/mounts/${side}`);
+  for (const name of names) await bao(page, "DELETE", `secret/metadata/${project}/${name}`);
 });
 
 test("structure: cross-environment tree shows a secret and its values", async ({ page }) => {
