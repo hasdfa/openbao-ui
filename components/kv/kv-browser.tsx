@@ -57,7 +57,7 @@ const MAX_SIDE_ENVS = 3;
 function listingOf(there: CrossEnv[string] | undefined): ValueColumn["listing"] {
   if (!there || there.loading) return "loading";
   // Only a listing that answered can say a secret is absent.
-  if (!there.reachable) return "unreachable";
+  if (!there.reachable) return there.denied ? "denied" : "failed";
   const secrets = [...there.keys].filter((k) => !k.endsWith("/")).length;
   return secrets > KV_FOLDER_VALUES_LIMIT ? "too-many" : "ok";
 }

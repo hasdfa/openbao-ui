@@ -199,7 +199,7 @@ export function useKvListAcross(
     combine: (results) => {
       const byMount: Record<
         string,
-        { keys: Set<string>; loading: boolean; reachable: boolean }
+        { keys: Set<string>; loading: boolean; reachable: boolean; denied: boolean }
       > = {};
       mounts.forEach(({ mount }, i) => {
         const r = results[i];
@@ -210,6 +210,8 @@ export function useKvListAcross(
           reachable:
             r.isSuccess ||
             (r.error instanceof BaoError && r.error.status === 404),
+          // OpenBao refused, as opposed to a request that never got an answer
+          denied: r.error instanceof BaoError && r.error.status === 403,
         };
       });
       return byMount;

@@ -36,7 +36,8 @@ export function ValueStatus({
   onRetry: () => void;
 }) {
   if (listing === "loading") return null;
-  if (listing === "unreachable") {
+  if (listing === "failed") return <span className={quiet}>Could not list this path</span>;
+  if (listing === "denied") {
     return (
       <span
         className={cn(quiet, "inline-flex items-center gap-1.5")}
@@ -89,7 +90,8 @@ export function ValueStatus({
   );
 }
 
-export type ColumnListing = "ok" | "loading" | "unreachable" | "too-many";
+/** `denied`: OpenBao refused the listing. `failed`: the request got no usable answer. */
+export type ColumnListing = "ok" | "loading" | "denied" | "failed" | "too-many";
 
 export type CellState =
   /** No readable secret in this environment: the header row says why. */
