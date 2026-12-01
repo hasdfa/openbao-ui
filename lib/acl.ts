@@ -84,8 +84,13 @@ export function useCan() {
  */
 export function usePathCaps(paths: string[]) {
   const { namespace } = useNamespace();
+  return useQuery(pathCapsQuery(namespace, paths));
+}
+
+/** The query behind `usePathCaps`, for callers that need several at once. */
+export function pathCapsQuery(namespace: string, paths: string[]) {
   const unique = [...new Set(paths.filter(Boolean))].sort();
-  return useQuery({
+  return {
     queryKey: ["path-caps", namespace, ...unique],
     enabled: unique.length > 0,
     staleTime: 30_000,
@@ -103,5 +108,5 @@ export function usePathCaps(paths: string[]) {
       }
       return out;
     },
-  });
+  };
 }
