@@ -437,7 +437,12 @@ export function KvTable({
                       rawKey={name}
                       path={path}
                       selected={selectedPath === path}
-                      onOpen={() => onSelect(path)}
+                      onOpen={() => {
+                        // The rail beside an open secret filters by name only: a
+                        // secret found by one of its fields would drop out of it.
+                        if (!match(name)) onFilterChange("");
+                        onSelect(path);
+                      }}
                       checked={checked.has(path)}
                       onCheck={() => toggleOne(path)}
                       meta={rowMeta[path]}
@@ -677,16 +682,19 @@ function Row({
             {label}
           </Link>
         ) : (
-          <button
-            type="button"
-            onClick={onOpen}
-            data-row-target
-            title={group ? `Open ${name}: edit, history, settings` : undefined}
-            className={cn(target, "w-full")}
-          >
-            {label}
-            {note ? <span className="ml-auto shrink-0">{note}</span> : null}
-          </button>
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpen}
+              data-row-target
+              title={group ? `Open ${name}: edit, history, settings` : undefined}
+              className={cn(target, "flex-1")}
+            >
+              {label}
+            </button>
+            {/* Beside the button, not in it: the status can hold a Retry button. */}
+            {note ? <span className="shrink-0">{note}</span> : null}
+          </div>
         )}
       </td>
 
