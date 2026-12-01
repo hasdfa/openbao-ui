@@ -58,7 +58,7 @@ export type Sort = "name" | "updated";
 
 export type CrossEnv = Record<
   string,
-  { keys: Set<string>; loading: boolean; reachable: boolean }
+  { keys: Set<string>; loading: boolean; reachable: boolean; denied: boolean }
 >;
 
 /** One environment shown as a column of values. */
@@ -492,7 +492,7 @@ export function KvTable({
                     const there = across[env.mount];
                     let note: string | null = null;
                     if (there && !there.loading) {
-                      if (!there.reachable) note = "no access";
+                      if (!there.reachable) note = there.denied ? "no access" : "unavailable";
                       else if (there.keys.size === 0) note = "not here";
                     }
                     return (
