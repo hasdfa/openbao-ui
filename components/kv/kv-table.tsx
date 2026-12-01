@@ -247,13 +247,15 @@ export function KvTable({
   const shownMounts = new Set(cols.map((c) => c.env.mount));
   const drafts = Object.values(edits.drafts).filter((d) => shownMounts.has(d.mount));
   const changeCount = drafts.length + edits.newKeys.length;
-  useUnsaved(changeCount > 0);
+  // Everything retained, not only what is on screen: an edit typed into a
+  // column that a narrower window hides is still there to lose.
+  useUnsaved(Object.keys(edits.drafts).length + edits.newKeys.length > 0);
 
   const byMount: Record<string, Record<string, KvFolderValue>> = Object.create(null);
   for (const c of cols) byMount[c.env.mount] = c.values;
   const newKeysShown = edits.newKeys.map((n) => ({
     ...n,
-    values: Object.fromEntries(Object.entries(n.values).filter(([m, v]) => shownMounts.has(m) && v !== "")),
+    values: Object.fromEntries(Object.entries(n.values).filter(([m]) => shownMounts.has(m))),
   }));
   const touchedSecrets = new Set([
     ...drafts.map((d) => secretId(d.mount, d.path)),
@@ -653,7 +655,7 @@ export function KvTable({
                 };
                 const canAdd = cols.map((c) => {
                   const v = c.values[path];
-                  return v?.status === "ok" && v.canEdit && !narrow && !saveFields.isPending;
+                  return v?.status === "ok" && v.canEdit && !narrow;
                 });
                 const statuses = cols.map((c) => {
                   const v = c.values[path];
@@ -743,6 +745,7 @@ export function KvTable({
                           row={n}
                           envs={envs}
                           editable={canAdd}
+                          locked={saveFields.isPending}
                           stacked={narrow}
                           span={valueSpan}
                           trailing={multi}

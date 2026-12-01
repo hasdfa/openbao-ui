@@ -24,6 +24,14 @@ export type NewKey = {
 
 export type PlanError = { path: string; mount?: string; message: string };
 
+/** A new field's value for one environment; clearing it takes the environment out. */
+export function withNewKeyValue(row: NewKey, mount: string, value: string): NewKey {
+  const values = { ...row.values };
+  if (value === "") delete values[mount];
+  else values[mount] = value;
+  return { ...row, values };
+}
+
 export const secretId = (mount: string, path: string) => `${mount}\u0000${path}`;
 export const draftId = (mount: string, path: string, key: string) =>
   `${mount}\u0000${path}\u0000${key}`;
@@ -150,9 +158,12 @@ export function settleEdits(
     ),
     newKeys: now.newKeys.flatMap((n) => {
       const was = sentNew.get(n.id);
-      if (!was) return [n];
+      // Renamed while the save ran: what was written is not this row any more.
+      if (!was || was.name.trim() !== n.name.trim()) return [n];
       const values = Object.fromEntries(
-        Object.entries(n.values).filter(([m]) => !(m in was.values && written(m, n.path))),
+        Object.entries(n.values).filter(
+          ([m, v]) => !(was.values[m] === v && written(m, n.path)),
+        ),
       );
       return Object.keys(values).length ? [{ ...n, values }] : [];
     }),

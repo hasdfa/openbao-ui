@@ -8,7 +8,8 @@ import { ColorDot } from "@/components/label-editor";
 import { type EnvOption } from "@/components/kv/kv-scope";
 import { Button } from "@/components/ui/button";
 import { type KvFolderValue } from "@/lib/kv";
-import { type NewKey, type PlanError } from "@/lib/kv-drafts";
+import { withNewKeyValue, type NewKey, type PlanError } from "@/lib/kv-drafts";
+import { useUnsaved } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 
 // The rows under a secret in the folder table: one per field, one value cell per
@@ -143,10 +144,12 @@ function ValueCell({
       editButton.current?.focus();
     }
   }, [text, staged]);
-  if (state.kind === "none") return null;
-
   const stored = state.kind === "value" ? state.text : undefined;
   const current = draft ?? stored ?? "";
+  // Typing counts before it is staged: closing the tab mid-edit must ask.
+  useUnsaved(text !== null && text !== current);
+  if (state.kind === "none") return null;
+
   const size = big ? "size-11" : "size-8";
 
   function close(next: string | null, byKey: boolean) {
@@ -333,6 +336,7 @@ export function NewFieldRow({
   row,
   envs,
   editable,
+  locked,
   stacked,
   span,
   trailing,
@@ -342,6 +346,8 @@ export function NewFieldRow({
   row: NewKey;
   envs: EnvOption[];
   editable: boolean[];
+  /** A save is running: what was sent must not change under it. */
+  locked: boolean;
   stacked: boolean;
   span: number;
   trailing: boolean;
@@ -354,9 +360,8 @@ export function NewFieldRow({
     editable[i] ? (
       <input
         value={row.values[envs[i].mount] ?? ""}
-        onChange={(e) =>
-          onChange({ ...row, values: { ...row.values, [envs[i].mount]: e.target.value } })
-        }
+        disabled={locked}
+        onChange={(e) => onChange(withNewKeyValue(row, envs[i].mount, e.target.value))}
         onKeyDown={(e) => e.stopPropagation()}
         placeholder={envs.length > 1 ? `Value in ${envs[i].name}` : "Value"}
         aria-label={`Value${envs.length > 1 ? ` in ${envs[i].name}` : ""}`}
@@ -372,6 +377,7 @@ export function NewFieldRow({
             <input
               autoFocus
               value={row.name}
+              disabled={locked}
               onChange={(e) => onChange({ ...row, name: e.target.value })}
               onKeyDown={(e) => e.stopPropagation()}
               placeholder="FIELD_NAME"

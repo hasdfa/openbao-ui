@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { kvFolderValue, type KvFolderValue, type KvSecret } from "@/lib/kv";
-import { draftId, planWrites, settleEdits, type Draft } from "@/lib/kv-drafts";
+import {
+  draftId,
+  planWrites,
+  settleEdits,
+  withNewKeyValue,
+  type Draft,
+} from "@/lib/kv-drafts";
 
 const base = { capsFailed: false, readFailed: false };
 const secret = (data: Record<string, unknown>, version = 3): KvSecret => ({
@@ -253,5 +259,26 @@ describe("settleEdits", () => {
       [{ mount: "prod", path: "app/config" }],
     );
     expect(after.newKeys).toEqual([{ ...row, values: { prod: "b" } }, blank]);
+  });
+
+  it("keeps a new field that was renamed or retyped while the save ran", () => {
+    const sent = { id: "n1", path: "app/config", name: "HOST", values: { dev: "a" } };
+    const renamed = { ...sent, name: "DATABASE_HOST" };
+    expect(
+      settleEdits({ drafts: {}, newKeys: [renamed] }, { drafts: [], newKeys: [sent] }, []).newKeys,
+    ).toEqual([renamed]);
+    const retyped = { ...sent, values: { dev: "ab" } };
+    expect(
+      settleEdits({ drafts: {}, newKeys: [retyped] }, { drafts: [], newKeys: [sent] }, []).newKeys,
+    ).toEqual([retyped]);
+  });
+});
+
+describe("withNewKeyValue", () => {
+  it("drops an environment whose value was cleared, so no empty value lingers", () => {
+    const row = { id: "n", path: "app/config", name: "HOST", values: { dev: "a" } };
+    const typed = withNewKeyValue(row, "prod", "b");
+    expect(typed.values).toEqual({ dev: "a", prod: "b" });
+    expect(withNewKeyValue(typed, "prod", "").values).toEqual({ dev: "a" });
   });
 });
