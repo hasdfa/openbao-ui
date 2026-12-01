@@ -12,7 +12,13 @@ import {
   type EnvOption,
   type EnvPresence,
 } from "@/components/kv/kv-scope";
-import { KvTable, type CrossEnv, type Sort, type ValueColumn } from "@/components/kv/kv-table";
+import {
+  KvTable,
+  useNarrowViewport,
+  type CrossEnv,
+  type Sort,
+  type ValueColumn,
+} from "@/components/kv/kv-table";
 import { SecretDetail } from "@/components/kv/secret-detail";
 import {
   EditorHandle,
@@ -232,13 +238,20 @@ function ScopedKvBrowser({
     return `?with=${encodeURIComponent(side.slice(0, MAX_SIDE_ENVS).join(","))}`;
   };
 
-  const valuesAvailable = list.isSuccess && secretPaths.length <= KV_FOLDER_VALUES_LIMIT;
+  // A phone shows one environment: the others stay in the URL for a wider
+  // screen, but nothing is read from them here.
+  const narrow = useNarrowViewport();
+  const shownSide = narrow ? [] : sideEnvs;
+  // A folder too big to read falls back to the list of names. With other
+  // environments on screen it is one more column that says so.
+  const tooMany = secretPaths.length > KV_FOLDER_VALUES_LIMIT;
+  const valuesAvailable = list.isSuccess && (!tooMany || shownSide.length > 0);
   const sideNames = (m: string) => across[m]?.keys ?? new Set<string>();
   // With a secret open the list is a narrow rail of names: no values, no reads.
   const folderValues = useKvFolderValues(
     [
       { mount, v2: isV2, paths: secretPaths },
-      ...sideEnvs.map((e) => ({
+      ...shownSide.map((e) => ({
         mount: e.mount,
         v2: e.v2,
         paths: [...sideNames(e.mount)].filter((k) => !k.endsWith("/")).map((k) => join(folder, k)),
@@ -254,8 +267,13 @@ function ScopedKvBrowser({
     color: null,
   };
   const columns: ValueColumn[] = [
-    { env: currentEnv, names: new Set(keys), listing: "ok", values: folderValues.values[mount] ?? {} },
-    ...sideEnvs.map((e): ValueColumn => ({
+    {
+      env: currentEnv,
+      names: new Set(keys),
+      listing: tooMany ? "too-many" : "ok",
+      values: folderValues.values[mount] ?? {},
+    },
+    ...shownSide.map((e): ValueColumn => ({
       env: e,
       names: sideNames(e.mount),
       listing: listingOf(across[e.mount]),
