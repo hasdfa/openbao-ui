@@ -169,6 +169,8 @@ test("kv: a folder lists each secret's fields, and a value can be edited in plac
   await page.getByRole("button", { name: "Show REGION" }).click();
   await expect(page.getByText("rotated-value")).toBeVisible();
   await expect(page.getByText("eu-central-1")).toBeVisible();
+
+  await bao(page, "DELETE", `secret/metadata/${folder}/app`);
 });
 
 test("kv: the fields table offers only what the token may do", async ({ page }) => {
@@ -180,16 +182,16 @@ test("kv: the fields table offers only what the token may do", async ({ page }) 
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
-  await baoPost(page, `secret/data/${project}/config`, { data: { PORT: "8080" } });
-  await baoPost(page, "sys/auth/userpass", { type: "userpass" }, [400]); // 400: already enabled
+  await bao(page, "POST", `secret/data/${project}/config`, { data: { PORT: "8080" } });
+  await bao(page, "POST", "sys/auth/userpass", { type: "userpass" }, [400]); // 400: already enabled
   // one account may read the project's values, the other only see their names
   for (const [name, data] of [["reader", '"read", "list"'], ["lister", '"list"']]) {
-    await baoPost(page, `sys/policies/acl/${name}-${id}`, {
+    await bao(page, "POST", `sys/policies/acl/${name}-${id}`, {
       policy:
         `path "secret/data/${project}/*" { capabilities = [${data}] }\n` +
         `path "secret/metadata/${project}/*" { capabilities = ["read", "list"] }`,
     });
-    await baoPost(page, `auth/userpass/users/${name}-${id}`, {
+    await bao(page, "POST", `auth/userpass/users/${name}-${id}`, {
       password,
       token_policies: `${name}-${id}`,
     });
@@ -223,6 +225,18 @@ test("kv: the fields table offers only what the token may do", async ({ page }) 
   await expect(page.getByText("No read access")).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "PORT" })).toHaveCount(0);
   expect(reads).toEqual([]);
+
+  // back as root: later tests share this instance, leave it as it was found
+  await page.context().clearCookies();
+  await page.goto("/ui2/login");
+  await page.fill("#token", TOKEN);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await bao(page, "DELETE", `secret/metadata/${project}/config`);
+  for (const name of ["reader", "lister"]) {
+    await bao(page, "DELETE", `auth/userpass/users/${name}-${id}`);
+    await bao(page, "DELETE", `sys/policies/acl/${name}-${id}`);
+  }
 });
 
 test("kv: another environment sits beside this one, field by field", async ({ page }) => {
