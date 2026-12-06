@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, Lock, Plus, Undo2, X } from "lucide-react";
+import { Eye, EyeOff, Lock, Plus, Trash2, Undo2, X } from "lucide-react";
 import * as React from "react";
 
 import { CopyButton } from "@/components/copy-button";
@@ -55,7 +55,7 @@ export function ValueStatus({
   }
   if (!value || value.status === "loading") return null;
   if (value.status === "ok") {
-    if (!total) return <span className={quiet}>No fields</span>;
+    if (!total) return <span className={quiet}>Empty</span>;
     return (
       <span className={cn(quiet, "tabular-nums")}>
         {shown < total ? `${shown} of ${total} fields` : `${total} field${total === 1 ? "" : "s"}`}
@@ -436,24 +436,45 @@ export function NewFieldRow({
 export function AddFieldRow({
   secret,
   span,
+  empty = false,
   onAdd,
+  onDeleteEmpty,
 }: {
   secret: string;
   span: number;
-  onAdd: () => void;
+  /** The browsed environment's version has no fields yet. */
+  empty?: boolean;
+  /** Omitted when the token can't add fields here. */
+  onAdd?: () => void;
+  /** Offered for an empty secret that sits beside others, e.g. an old placeholder. */
+  onDeleteEmpty?: () => void;
 }) {
   return (
     <tr data-field-row>
       <td className={cn(fieldCell, "!pl-4 md:!pl-6")} />
       <td colSpan={span} className={cn(fieldCell, "!pr-4 md:!pr-6")}>
-        <button
-          type="button"
-          onClick={onAdd}
-          aria-label={`Add field to ${secret}`}
-          className="ml-4 flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-        >
-          <Plus className="size-3.5" /> Add field
-        </button>
+        <div className="ml-4 flex items-center gap-1">
+          {onAdd ? (
+            <button
+              type="button"
+              onClick={onAdd}
+              aria-label={`Add field to ${secret}`}
+              className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <Plus className="size-3.5" /> {empty ? "Add the first field" : "Add field"}
+            </button>
+          ) : null}
+          {onDeleteEmpty ? (
+            <button
+              type="button"
+              onClick={onDeleteEmpty}
+              aria-label={`Delete empty secret ${secret}`}
+              className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <Trash2 className="size-3.5" /> Delete empty secret
+            </button>
+          ) : null}
+        </div>
       </td>
     </tr>
   );
