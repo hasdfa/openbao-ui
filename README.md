@@ -100,6 +100,35 @@ Then visit <http://localhost:3000> and log in with token `root`.
   at `/ui2/login` and walks you through the built-in **initialize → save keys →
   unseal** flow. Mount a volume at `/bao/file` to persist storage.
 
+#### With the OpenBao Helm chart
+
+The chart starts the server with `/usr/local/bin/docker-entrypoint.sh bao server
+-config=...`, the stock image's entrypoint. This image ships a drop-in at that
+path: OpenBao runs exactly as the chart configures it (its config, storage,
+probes and signals; `BAO_DEV` and `docker/openbao.hcl` are not used), and the UI
+starts beside it on port 3000. Set the image and expose the UI port:
+
+```yaml
+server:
+  image:
+    repository: ghcr.io/<owner>/openbao-ui
+    tag: <tag>
+  extraPorts:
+    - name: ui
+      containerPort: 3000
+  service:
+    extraPorts:
+      - name: ui
+        port: 3000
+        targetPort: 3000
+```
+
+The UI reaches OpenBao at `http://127.0.0.1:8200`. If the chart's listener uses
+TLS, set `OPENBAO_ADDR` in `server.extraEnvironmentVars` to match. The UI keeps
+its database at `/openbao/data/ui.db` on the chart's data volume (override with
+`UI_DB_PATH`). For the audit-log viewer, point `AUDIT_LOG_PATH` at the file of
+a `file` audit device declared in the chart's config.
+
 #### Upgrading a volume from `file` storage
 
 Images before OpenBao 2.7 used the `file` storage backend, which 2.7 removed.

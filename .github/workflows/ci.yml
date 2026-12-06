@@ -51,7 +51,7 @@ jobs:
           cp -r .next/standalone/. ci-ctx/app/
           mkdir -p ci-ctx/app/.next && cp -r .next/static ci-ctx/app/.next/static
           cp -r public ci-ctx/app/public
-          cp docker/entrypoint.sh docker/openbao.hcl ci-ctx/
+          cp docker/entrypoint.sh docker/docker-entrypoint.sh docker/openbao.hcl ci-ctx/
           docker build -f docker/Dockerfile.runtime \
             --build-arg OPENBAO_VERSION="$(tr -d '[:space:]' < .openbao-version)" \
             -t openbao-ui:ci ci-ctx

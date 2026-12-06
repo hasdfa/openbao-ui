@@ -3,6 +3,7 @@
 # in-container `pnpm install`. The build context must contain:
 #   app/          -> the assembled standalone server (.next/standalone + static + public)
 #   entrypoint.sh -> docker/entrypoint.sh
+#   docker-entrypoint.sh -> docker/docker-entrypoint.sh
 #   openbao.hcl   -> docker/openbao.hcl
 # The OpenBao binary is copied from the official image, tagged to match this
 # exact OpenBao version (tag parity). CI/publish pass OPENBAO_VERSION explicitly
@@ -28,8 +29,9 @@ COPY --from=openbao /usr/bin/bao /usr/local/bin/bao
 COPY --from=openbao-legacy /usr/bin/bao /usr/local/bin/bao-legacy
 COPY app/ ./
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY openbao.hcl /bao/config/openbao.hcl
-RUN chmod +x /usr/local/bin/entrypoint.sh \
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/docker-entrypoint.sh \
   && mkdir -p /bao/file \
   && addgroup -S bao && adduser -S bao -G bao \
   && chown -R bao:bao /bao /app
