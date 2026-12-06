@@ -67,7 +67,9 @@ COPY --from=builder /app/public ./public
 # OpenBao config + process supervisor.
 COPY docker/openbao.hcl /bao/config/openbao.hcl
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh \
+# For the OpenBao Helm chart, which calls the stock image's entrypoint by path.
+COPY docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/docker-entrypoint.sh \
   && mkdir -p /bao/file \
   && addgroup -S bao && adduser -S bao -G bao \
   && chown -R bao:bao /bao /app
