@@ -632,10 +632,17 @@ export function KvTable({
                     ? { kind: "value", text: displayValue(v.data[k]), editable, version: v.version }
                     : { kind: "missing", editable, version: v.version };
                 };
+                const browsed = mine ? cols[0]?.values[path] : undefined;
+                const emptyHere = browsed?.status === "ok" && Object.keys(browsed.data).length === 0;
+                // Only beside other entries: deleting a folder's last secret makes the folder vanish.
+                const deletable =
+                  emptyHere && canDelete && keys.length > 1 && !fields.length &&
+                  !edits.newKeys.some((n) => n.path === path);
                 const canAdd = cols.map((c) => {
                   const v = c.values[path];
                   return v?.status === "ok" && v.canEdit && !narrow;
                 });
+                const addable = canAdd.some(Boolean);
                 const statuses = cols.map((c) => {
                   const v = c.values[path];
                   const has = v?.status === "ok" ? Object.keys(v.data) : [];
@@ -743,19 +750,24 @@ export function KvTable({
                           }
                         />
                       ))}
-                    {canAdd.some(Boolean) && !q ? (
+                    {(addable || deletable) && !q ? (
                       <AddFieldRow
                         secret={name}
                         span={rowSpan}
-                        onAdd={() =>
-                          setEdits((prev) => ({
-                            ...prev,
-                            newKeys: [
-                              ...prev.newKeys,
-                              { id: `new-${nextKeyId.current++}`, path, name: "", values: {} },
-                            ],
-                          }))
+                        empty={emptyHere}
+                        onAdd={
+                          addable
+                            ? () =>
+                                setEdits((prev) => ({
+                                  ...prev,
+                                  newKeys: [
+                                    ...prev.newKeys,
+                                    { id: `new-${nextKeyId.current++}`, path, name: "", values: {} },
+                                  ],
+                                }))
+                            : undefined
                         }
+                        onDeleteEmpty={deletable ? () => onDeleteRequest([path]) : undefined}
                       />
                     ) : null}
                   </React.Fragment>

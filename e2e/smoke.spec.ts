@@ -706,6 +706,40 @@ test("kv: an empty environment reads as empty, not as a listing error", async ({
   await bao(page, "DELETE", `sys/mounts/${mount}`);
 });
 
+test("secrets: an empty secret reads as empty and can be cleared away", async ({ page }) => {
+  const project = `empty-${Date.now()}`;
+  await page.goto("/");
+  await page.fill("#token", TOKEN);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  // what older project creation left behind, next to a real secret
+  await bao(page, "POST", `secret/data/${project}/config`, { data: {} });
+  await bao(page, "POST", `secret/data/${project}/database`, { data: { URL: "postgres://db" } });
+
+  await page.goto(`/ui2/secrets/secret/${project}`);
+  await expect(page.getByText("Empty", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add field to config" })).toHaveText("Add the first field");
+  // a secret with fields gets no delete offer
+  await expect(page.getByRole("button", { name: "Delete empty secret" })).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Delete empty secret" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(`secret/${project}/config`)).toBeVisible();
+  await dialog.locator("#confirm-input").fill("delete");
+  await dialog.getByRole("button", { name: "Delete secret" }).click();
+  await expect(page.getByRole("button", { name: /^config/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^database/ })).toBeVisible();
+
+  // the last secret of a folder is not offered: deleting it would make the folder vanish
+  await bao(page, "DELETE", `secret/metadata/${project}/database`);
+  await bao(page, "POST", `secret/data/${project}/config`, { data: {} });
+  await page.goto(`/ui2/secrets/secret/${project}`);
+  await expect(page.getByText("Empty", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete empty secret" })).toHaveCount(0);
+  await bao(page, "DELETE", `secret/metadata/${project}/config`);
+});
+
 test("secrets: projects view + register a new project", async ({ page }) => {
   const project = `project${Date.now()}`;
   await page.goto("/");
