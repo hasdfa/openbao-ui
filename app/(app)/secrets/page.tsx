@@ -20,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { resolveEnvs, useAccessRoles } from "@/lib/access-roles";
 import { useCan } from "@/lib/acl";
 import { credWarning, useProjectCredentials } from "@/lib/project-credentials";
-import { useProjects, useDeleteProject, useSeedProjectInEnv, type ProjectInfo, type KvMount } from "@/lib/projects";
+import { useProjects, useDeleteProject, type ProjectInfo } from "@/lib/projects";
 import { useDisableSecretEngine, useMounts } from "@/lib/kv";
 import { labelKey, useClearLabel, useLabels } from "@/lib/labels";
 import { secretsHref } from "@/lib/secrets-href";
@@ -65,7 +65,6 @@ export default function SecretsPage() {
   const projectCreds = useProjectCredentials();
   const disable = useDisableSecretEngine();
   const clearLabel = useClearLabel();
-  const seedEnv = useSeedProjectInEnv();
   const deleteProject = useDeleteProject();
 
   const [editingEnv, setEditingEnv] = React.useState<string | null>(null);
@@ -78,7 +77,6 @@ export default function SecretsPage() {
   const [deleteEnvError, setDeleteEnvError] = React.useState<string | null>(null);
   const [deletingProject, setDeletingProject] = React.useState<ProjectInfo | null>(null);
   const [deleteProjectError, setDeleteProjectError] = React.useState<string | null>(null);
-  const [seedError, setSeedError] = React.useState<string | null>(null);
 
   const envName = (m: string) => labels?.[labelKey("environment", `${m}/`)]?.label || m;
   const envColor = (m: string) => labels?.[labelKey("environment", `${m}/`)]?.color ?? null;
@@ -138,15 +136,6 @@ export default function SecretsPage() {
     }
   }
 
-  async function seed(project: string, env: KvMount) {
-    setSeedError(null);
-    try {
-      await seedEnv.mutateAsync({ project, env });
-    } catch (err) {
-      setSeedError(err instanceof Error ? err.message : "Failed to add project to environment");
-    }
-  }
-
   return (
     <div className="mx-auto max-w-6xl p-4 md:p-8">
       <PageHeader
@@ -201,7 +190,6 @@ export default function SecretsPage() {
                 Open a cell to browse, or add the project where it is missing.
               </p>
             </div>
-            {seedError ? <p className="mb-3 text-sm text-destructive">{seedError}</p> : null}
             {projectsLoading ? (
               <Skeleton className="h-40 w-full rounded-xl" />
             ) : (
@@ -210,14 +198,12 @@ export default function SecretsPage() {
                 kvMounts={kvMounts}
                 envName={envName}
                 envColor={envColor}
-                seeding={seedEnv.isPending}
                 onCreate={() => setCreatingProject(true)}
                 onEdit={setEditingProject}
                 onDelete={(project) => {
                   setDeleteProjectError(null);
                   setDeletingProject(project);
                 }}
-                onSeed={seed}
                 onIssue={setIssuing}
                 onGrant={setGranting}
               />

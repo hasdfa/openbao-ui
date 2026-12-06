@@ -689,6 +689,13 @@ test("secrets: projects view + register a new project", async ({ page }) => {
   await dialog.getByRole("button", { name: "Create project" }).click();
   // the registered project shows up in the grid
   await expect(page.getByText(project, { exact: true })).toBeVisible();
+
+  // Nothing is written to KV: "Add" opens the empty folder, ready for a first secret.
+  await page.goto("/ui2/secrets");
+  const row = page.getByRole("row").filter({ hasText: project });
+  await row.getByRole("link", { name: "Add" }).first().click();
+  await expect(page.getByText("Nothing at this path yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "New secret here" })).toBeVisible();
 });
 
 test("auth: Google sign-in wizard renders", async ({ page }) => {
