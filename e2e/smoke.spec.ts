@@ -674,6 +674,38 @@ test("access: issue a project credential reveals role_id/secret_id", async ({ pa
   await expect(page.getByText(project, { exact: true })).toBeVisible();
 });
 
+test("kv: an empty environment reads as empty, not as a listing error", async ({ page }) => {
+  const mount = `emptyenv${Date.now()}`;
+  await page.goto("/");
+  await page.fill("#token", TOKEN);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  await bao(page, "POST", `sys/mounts/${mount}`, { type: "kv", options: { version: "2" } });
+  await page.goto(`/ui2/secrets/${mount}`);
+  await expect(page.getByText("This environment is empty")).toBeVisible();
+  // a folder that does not exist yet opens empty too, instead of falling back to the parent
+  await page.goto(`/ui2/secrets/${mount}/billing`);
+  await expect(page.getByText("Nothing at this path yet")).toBeVisible();
+  await expect(page.getByText(/Request failed/)).toHaveCount(0);
+
+  // its first secret shows up in the folder right away
+  await page.getByRole("button", { name: "New secret here" }).click();
+  await page.fill("#secret-name", "db");
+  await page.getByPlaceholder("key").first().fill("URL");
+  await page.getByPlaceholder("value").first().fill("postgres://db");
+  await page.getByRole("button", { name: "Create secret" }).click();
+  await expect(page.getByText("version 1")).toBeVisible();
+  await expect(page.getByText("Nothing at this path yet")).toHaveCount(0);
+  await expect(page.getByText("db", { exact: true }).first()).toBeVisible();
+
+  // `?folder` (the projects matrix's "Add") opens the folder even beside a same-named secret
+  await bao(page, "POST", `${mount}/data/payments`, { data: { K: "v" } });
+  await page.goto(`/ui2/secrets/${mount}/payments?folder`);
+  await expect(page.getByText("Nothing at this path yet")).toBeVisible();
+  await bao(page, "DELETE", `sys/mounts/${mount}`);
+});
+
 test("secrets: projects view + register a new project", async ({ page }) => {
   const project = `project${Date.now()}`;
   await page.goto("/");
@@ -689,6 +721,13 @@ test("secrets: projects view + register a new project", async ({ page }) => {
   await dialog.getByRole("button", { name: "Create project" }).click();
   // the registered project shows up in the grid
   await expect(page.getByText(project, { exact: true })).toBeVisible();
+
+  // Nothing is written to KV: "Add" opens the empty folder, ready for a first secret.
+  await page.goto("/ui2/secrets");
+  const row = page.getByRole("row").filter({ hasText: project });
+  await row.getByRole("link", { name: "Add" }).first().click();
+  await expect(page.getByText("Nothing at this path yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "New secret here" })).toBeVisible();
 });
 
 test("auth: Google sign-in wizard renders", async ({ page }) => {

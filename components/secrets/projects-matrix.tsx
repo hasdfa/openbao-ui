@@ -19,11 +19,9 @@ export function ProjectsMatrix({
   kvMounts,
   envName,
   envColor,
-  seeding,
   onCreate,
   onEdit,
   onDelete,
-  onSeed,
   onIssue,
   onGrant,
 }: {
@@ -31,11 +29,9 @@ export function ProjectsMatrix({
   kvMounts: KvMount[];
   envName: (mount: string) => string;
   envColor: (mount: string) => string | null;
-  seeding: boolean;
   onCreate: () => void;
   onEdit: (project: string) => void;
   onDelete: (project: ProjectInfo) => void;
-  onSeed: (project: string, env: KvMount) => void;
   onIssue: (project: string) => void;
   onGrant: (project: string) => void;
 }) {
@@ -121,17 +117,13 @@ export function ProjectsMatrix({
                       >
                         Open
                       </Link>
-                    ) : env.v2 ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={seeding}
-                        onClick={() => onSeed(project.project, env)}
+                    ) : (
+                      <Link
+                        href={`${secretsHref(env.mount, project.project)}?folder`}
+                        className={buttonVariants({ size: "sm", variant: "ghost" })}
                       >
                         <Plus /> Add
-                      </Button>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">KV v1</span>
+                      </Link>
                     )}
                   </td>
                 );

@@ -8,29 +8,15 @@ import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label as FieldLabel } from "@/components/ui/label";
 import { useCreateProject } from "@/lib/projects";
-import { labelKey, useLabels } from "@/lib/labels";
-import { useMounts } from "@/lib/kv";
-import { cn } from "@/lib/utils";
 
-/**
- * Register an project (a `project` label) and optionally seed an empty
- * `<project>/config` secret in the chosen environments so the folder exists.
- */
+/** Register a project (a `project` label). Secrets are added per environment afterwards. */
 export function NewProjectDialog({ onClose }: { onClose: () => void }) {
-  const { data: mounts } = useMounts();
-  const { data: labels } = useLabels();
   const create = useCreateProject();
-
-  const kvMounts = Object.entries(mounts ?? {})
-    .filter(([, v]) => v.type === "kv" || v.type === "generic")
-    .map(([p, v]) => ({ mount: p.replace(/\/$/, ""), v2: v.options?.version === "2" }));
-  const envName = (m: string) => labels?.[labelKey("environment", `${m}/`)]?.label || m;
 
   const [project, setProject] = React.useState("");
   const [label, setLabel] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [color, setColor] = React.useState("blue");
-  const [seed, setSeed] = React.useState<string[]>([]);
   const [error, setError] = React.useState<string | null>(null);
 
   const cleanProject = project.trim();
@@ -48,7 +34,6 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
         label: label.trim() || undefined,
         description: description.trim() || undefined,
         color,
-        envs: kvMounts.filter((m) => seed.includes(m.mount)),
       });
       onClose();
     } catch (err) {
@@ -60,7 +45,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onClose={onClose}>
       <DialogHeader
         title="New project"
-        description="An project is a folder of secrets inside your environments (e.g. payments/). This registers it and can seed an empty config secret."
+        description="A project is a folder of secrets inside your environments (e.g. payments/). Add its first secret in any environment once it is created."
         onClose={onClose}
       />
       <form className="flex flex-col gap-4" onSubmit={submit}>
@@ -81,34 +66,6 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
           <FieldLabel>Color</FieldLabel>
           <ColorPicker value={color} onChange={setColor} />
         </div>
-
-        {kvMounts.length ? (
-          <div className="flex flex-col gap-2">
-            <FieldLabel>Create an empty config in (optional)</FieldLabel>
-            <div className="flex flex-wrap gap-2">
-              {kvMounts.map((m) => (
-                <label
-                  key={m.mount}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-sm",
-                    seed.includes(m.mount) ? "border-primary bg-accent" : "text-muted-foreground",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    disabled={!m.v2}
-                    checked={seed.includes(m.mount)}
-                    onChange={() => setSeed((s) => (s.includes(m.mount) ? s.filter((x) => x !== m.mount) : [...s, m.mount]))}
-                  />
-                  {envName(m.mount)}{!m.v2 ? " (KV v1: register only)" : ""}
-                </label>
-              ))}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Writes <span className="font-mono">{cleanProject || "<project>"}/config</span> so the folder shows up. Leave unchecked to just register the project.
-            </p>
-          </div>
-        ) : null}
 
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <div className="flex justify-end gap-2 border-t pt-4">

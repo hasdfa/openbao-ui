@@ -81,28 +81,8 @@ export function useProjects() {
   return { projects, isLoading: discovery.isLoading, kvMounts };
 }
 
-export async function seedProjectConfigs(project: string, envs: KvMount[], namespace: string): Promise<void> {
-  if (envs.some((env) => !env.v2)) {
-    throw new Error("Automatic config creation is unavailable for KV v1 because existing data cannot be protected from overwrite.");
-  }
-  for (const env of envs) {
-    try {
-      await baoFetch({
-        path: `${env.mount}/data/${project}/config`, method: "POST", namespace,
-        body: { data: {}, options: { cas: 0 } },
-      });
-    } catch (err) {
-      if (err instanceof BaoError && /check-and-set/i.test(err.errors.join(" "))) {
-        continue;
-      }
-      const reason = err instanceof Error ? err.message : "Write failed";
-      throw new Error(`Could not create config in ${env.mount}: ${reason}. Existing secrets were not overwritten; configs in earlier environments may have been created.`);
-    }
-  }
-}
-
-/** Register a project: write its project label and (optionally) seed an empty
- *  `<project>/config` secret in the chosen environments so the folder exists. */
+/** Register a project by writing its label. Its folder appears in an environment
+ *  with the first secret saved there; nothing is written to KV up front. */
 export function useCreateProject() {
   const qc = useQueryClient();
   const { namespace } = useNamespace();
@@ -114,12 +94,10 @@ export function useCreateProject() {
       label?: string;
       color?: string;
       description?: string;
-      envs?: KvMount[];
     }) => {
       if (!vars.project || vars.project === "." || vars.project === "..") {
         throw new Error("Invalid project name");
       }
-      await seedProjectConfigs(vars.project, vars.envs ?? [], namespace);
       await setLabel.mutateAsync({
         scope: "project",
         ref: vars.project,
@@ -191,22 +169,6 @@ export async function deleteProjectTrees(
       }
     }
   }
-}
-
-/** Create the project folder in one more environment without touching existing data. */
-export function useSeedProjectInEnv() {
-  const qc = useQueryClient();
-  const { namespace } = useNamespace();
-  return useMutation({
-    meta: { success: "Project added to environment", silentError: true },
-    mutationFn: async (vars: { project: string; env: KvMount }) => {
-      await seedProjectConfigs(vars.project, [vars.env], namespace);
-    },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["project-folders", namespace] });
-      qc.invalidateQueries({ queryKey: ["kv-list", namespace] });
-    },
-  });
 }
 
 /** Remove the project's secrets from its environments, then drop its presentation label. */

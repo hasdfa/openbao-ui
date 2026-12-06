@@ -111,7 +111,7 @@ export function IssueCredentialDialog({
               <CredRow label="role_id" value={c.roleId} />
               <CredRow label="secret_id" value={c.secretId} />
               <Disclosure label="Use it in your app" className="mt-2">
-                <Snippet project={cleanProject} env={c.env} mount={c.mount} roleId={c.roleId} secretId={c.secretId} />
+                <Snippet path={examplePath(paths)} env={c.env} mount={c.mount} roleId={c.roleId} secretId={c.secretId} />
               </Disclosure>
             </div>
           ))}
@@ -210,14 +210,20 @@ export function CredRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** A readable path from the granted scope: `backend/*` becomes `backend/<secret>`. */
+function examplePath(paths: string[]): string {
+  const first = (paths[0] ?? "*").replace(/^\/+/, "");
+  return first.endsWith("*") ? `${first.slice(0, -1)}<secret>` : first;
+}
+
 function Snippet({
-  project,
+  path,
   env,
   mount,
   roleId,
   secretId,
 }: {
-  project: string;
+  path: string;
   env: string;
   mount: string;
   roleId: string;
@@ -231,7 +237,7 @@ export SECRET_ID="${secretId}"
 export BAO_TOKEN=$(bao write -field=token auth/${mount}/login \\
   role_id="$ROLE_ID" secret_id="$SECRET_ID")
 
-bao kv get -mount=${env} ${project}/config`;
+bao kv get -mount=${env} ${path}`;
   return (
     <div className="overflow-hidden rounded-md border bg-card">
       <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-1.5">

@@ -96,22 +96,32 @@ function ScopedKvBrowser({
   // and fall back to listing the parent folder with the leaf auto-selected, so
   // deep links to a secret "just work" instead of showing an error.
   const probe = useKvList(mount, fullPath);
+  const searchParams = useSearchParams();
+  // `?folder` (e.g. "Add" for a project) means the folder even when a secret has its name.
+  const asFolder = searchParams.has("folder");
   const looksLikeLeaf =
+    !asFolder &&
     segments.length > 0 &&
     probe.isError &&
     probe.error instanceof BaoError &&
     probe.error.status === 404;
 
-  const folderSegs = looksLikeLeaf ? segments.slice(0, -1) : segments;
-  const folder = folderSegs.join("/");
-  const leafName = looksLikeLeaf ? segments[segments.length - 1] : null;
+  const listSegs = looksLikeLeaf ? segments.slice(0, -1) : segments;
+  const lastSeg = segments[segments.length - 1];
 
   // Same query key as `probe` when this isn't a leaf, so there's no extra fetch.
-  const list = useKvList(mount, folder);
+  const list = useKvList(mount, listSegs.join("/"));
+  // OpenBao answers LIST with 404 when nothing is there: an empty folder, not an error.
+  const listEmpty = list.error instanceof BaoError && list.error.status === 404;
+  // No secret by that name either: an empty folder, e.g. a project with nothing
+  // in this environment yet, shown ready for its first secret.
+  const missing = looksLikeLeaf && (list.isSuccess ? !list.data.includes(lastSeg) : listEmpty);
+  const folderSegs = missing ? segments : listSegs;
+  const folder = folderSegs.join("/");
+  const leafName = looksLikeLeaf && !missing ? lastSeg : null;
   // The open secret lives in the URL (?secret=), so it can be shared and Back
   // closes it. History API, not a route change: the folder listing must not
   // reload on every click. A path-style deep link to a leaf still auto-selects.
-  const searchParams = useSearchParams();
   const [autoLeaf, setAutoLeaf] = React.useState<string | null>(null);
   const selected = searchParams.get("secret") ?? autoLeaf;
   const setSelected = React.useCallback((p: string | null) => {
@@ -199,7 +209,7 @@ function ScopedKvBrowser({
     [rootList.data, labels],
   );
 
-  const keys = React.useMemo(() => list.data ?? [], [list.data]);
+  const keys = React.useMemo(() => (missing ? [] : list.data ?? []), [missing, list.data]);
   const secretPaths = React.useMemo(
     () => keys.filter((k) => !k.endsWith("/")).map((k) => join(folder, k)),
     [keys, folder],
@@ -353,7 +363,7 @@ function ScopedKvBrowser({
         >
           {list.isLoading ? (
             <ListSkeleton />
-          ) : list.isError && !looksLikeLeaf ? (
+          ) : list.isError && !listEmpty ? (
             <div className="px-6 py-14 text-center">
               <p className="text-sm font-medium text-destructive">
                 {list.error instanceof BaoError
@@ -458,6 +468,8 @@ function ScopedKvBrowser({
           onCreated={(p) => {
             setCreating(false);
             list.refetch();
+            // An empty folder's own 404 is cached apart from `list`, its parent's listing.
+            probe.refetch();
             // Opening the new secret swaps the table for the list beside it,
             // which drops staged edits: ask first, and stay if the answer is no.
             guard(() => setSelected(p));
