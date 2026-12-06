@@ -688,6 +688,21 @@ test("kv: an empty environment reads as empty, not as a listing error", async ({
   await page.goto(`/ui2/secrets/${mount}/billing`);
   await expect(page.getByText("Nothing at this path yet")).toBeVisible();
   await expect(page.getByText(/Request failed/)).toHaveCount(0);
+
+  // its first secret shows up in the folder right away
+  await page.getByRole("button", { name: "New secret here" }).click();
+  await page.fill("#secret-name", "db");
+  await page.getByPlaceholder("key").first().fill("URL");
+  await page.getByPlaceholder("value").first().fill("postgres://db");
+  await page.getByRole("button", { name: "Create secret" }).click();
+  await expect(page.getByText("version 1")).toBeVisible();
+  await expect(page.getByText("Nothing at this path yet")).toHaveCount(0);
+  await expect(page.getByText("db", { exact: true }).first()).toBeVisible();
+
+  // `?folder` (the projects matrix's "Add") opens the folder even beside a same-named secret
+  await bao(page, "POST", `${mount}/data/payments`, { data: { K: "v" } });
+  await page.goto(`/ui2/secrets/${mount}/payments?folder`);
+  await expect(page.getByText("Nothing at this path yet")).toBeVisible();
   await bao(page, "DELETE", `sys/mounts/${mount}`);
 });
 

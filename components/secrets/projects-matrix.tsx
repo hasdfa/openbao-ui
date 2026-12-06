@@ -119,7 +119,7 @@ export function ProjectsMatrix({
                       </Link>
                     ) : (
                       <Link
-                        href={secretsHref(env.mount, project.project)}
+                        href={`${secretsHref(env.mount, project.project)}?folder`}
                         className={buttonVariants({ size: "sm", variant: "ghost" })}
                       >
                         <Plus /> Add
