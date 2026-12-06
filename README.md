@@ -123,8 +123,10 @@ server:
         targetPort: 3000
 ```
 
-The UI reaches OpenBao at `http://127.0.0.1:8200`. If the chart's listener uses
-TLS, set `OPENBAO_ADDR` in `server.extraEnvironmentVars` to match. The UI keeps
+The UI reaches OpenBao at `http://127.0.0.1:8200`, so keep the chart's listener
+on port 8200 without TLS (the chart's default) and terminate TLS at the ingress.
+The published image fixes that address at build time: setting `OPENBAO_ADDR` at
+runtime does not move the `/v1/*` proxy the unseal screen uses. The UI keeps
 its database at `/openbao/data/ui.db` on the chart's data volume (override with
 `UI_DB_PATH`). For the audit-log viewer, point `AUDIT_LOG_PATH` at the file of
 a `file` audit device declared in the chart's config.
