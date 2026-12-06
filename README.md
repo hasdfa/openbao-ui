@@ -100,6 +100,25 @@ Then visit <http://localhost:3000> and log in with token `root`.
   at `/ui2/login` and walks you through the built-in **initialize → save keys →
   unseal** flow. Mount a volume at `/bao/file` to persist storage.
 
+#### Auto-unseal with a static key
+
+Without a seal key, OpenBao starts sealed after every restart and waits for the
+unseal keys. Set `BAO_SEAL_STATIC_KEY` to make it unseal itself:
+
+```bash
+openssl rand -base64 32   # the value of BAO_SEAL_STATIC_KEY
+```
+
+- The entrypoint adds a `seal "static"` block that reads the key from the
+  environment. The key never reaches the disk.
+- On an instance that already uses unseal keys, the first start with the
+  variable enters seal migration. Send the unseal keys once with
+  `"migrate": true` (`PUT /v1/sys/unseal`). They become recovery keys.
+- Keep a copy of the key offline. If you lose it, the data can only come back
+  from a backup. If you remove the variable later, OpenBao does not start.
+- The variable works with this image's own entrypoint only. With the Helm chart,
+  put the seal block in the chart's config.
+
 #### With the OpenBao Helm chart
 
 The chart starts the server with `/usr/local/bin/docker-entrypoint.sh bao server
