@@ -386,7 +386,14 @@ export const KV_FOLDER_VALUES_LIMIT = 25;
 
 export type KvFolderValue =
   | { status: "loading" | "denied" | "deleted" | "error" }
-  | { status: "ok"; data: Record<string, unknown> };
+  | {
+      status: "ok";
+      data: Record<string, unknown>;
+      /** Version that was read; the check-and-set value for a write. */
+      version: number;
+      /** The token may write a new version of this secret. */
+      canEdit: boolean;
+    };
 
 /**
  * What a listing may show for one secret. Fails closed: nothing is "ok" without
@@ -404,7 +411,14 @@ export function kvFolderValue(s: {
   if (s.capsFailed) return { status: "error" };
   if (!s.caps) return { status: "loading" };
   if (!allows(s.caps, ["read"]) || s.readStatus === 403) return { status: "denied" };
-  if (s.secret) return { status: "ok", data: s.secret.data ?? {} };
+  if (s.secret) {
+    return {
+      status: "ok",
+      data: s.secret.data ?? {},
+      version: s.secret.metadata.version,
+      canEdit: allows(s.caps, ["update"]),
+    };
+  }
   // A soft-deleted or destroyed current version reads as 404.
   if (s.readStatus === 404) return { status: "deleted" };
   return { status: s.readFailed ? "error" : "loading" };
@@ -481,6 +495,69 @@ export function useKvFolderValues(targets: KvFolderTarget[], enabled: boolean) {
           }
         },
       };
+    },
+  });
+}
+
+export type KvFieldWrite = {
+  mount: string;
+  v2: boolean;
+  path: string;
+  /** The whole secret as it should read afterwards. */
+  data: Record<string, unknown>;
+  /** Version the edit was based on (KV v2). */
+  cas?: number;
+};
+
+/**
+ * Write new versions of several secrets, one request each, and report which
+ * ones failed instead of throwing: saving three environments and losing one is
+ * a normal outcome the caller has to show.
+ */
+export function useKvSaveFields() {
+  const qc = useQueryClient();
+  const { namespace } = useNamespace();
+  return useMutation({
+    meta: { silentError: true },
+    mutationFn: async (writes: KvFieldWrite[]) => {
+      const failed: { mount: string; path: string; message: string }[] = [];
+      for (const w of writes) {
+        const m = stripSlash(w.mount);
+        const p = stripSlash(w.path);
+        try {
+          const res = await baoFetch<{ data?: { version?: number } } | null>({
+            path: w.v2 ? `${m}/data/${p}` : `${m}/${p}`,
+            method: "POST",
+            namespace,
+            body: w.v2 ? { data: w.data, options: { cas: w.cas } } : w.data,
+          });
+          qc.setQueryData<KvSecret>(["kv-secret", namespace, m, p, "latest", w.v2], (old) =>
+            old && {
+              ...old,
+              data: w.data,
+              metadata: { ...old.metadata, version: res?.data?.version ?? old.metadata.version },
+            },
+          );
+        } catch (err) {
+          const text = err instanceof BaoError ? err.errors.join(", ") : "Write failed";
+          failed.push({
+            mount: w.mount,
+            path: w.path,
+            message: /check-and-set/i.test(text)
+              ? "changed in OpenBao since it was loaded"
+              : text,
+          });
+        }
+      }
+      return failed;
+    },
+    // Only what was written: a namespace-wide sweep would re-read every secret on screen.
+    onSettled: (_failed, _err, writes) => {
+      for (const w of writes) {
+        const at = [namespace, stripSlash(w.mount), stripSlash(w.path)];
+        qc.invalidateQueries({ queryKey: ["kv-secret", ...at] });
+        qc.invalidateQueries({ queryKey: ["kv-metadata", ...at] });
+      }
     },
   });
 }

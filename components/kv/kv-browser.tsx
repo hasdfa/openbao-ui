@@ -457,8 +457,10 @@ function ScopedKvBrowser({
           onClose={() => setCreating(false)}
           onCreated={(p) => {
             setCreating(false);
-            setSelected(p);
             list.refetch();
+            // Opening the new secret swaps the table for the list beside it,
+            // which drops staged edits: ask first, and stay if the answer is no.
+            guard(() => setSelected(p));
           }}
         />
       ) : null}
