@@ -52,6 +52,7 @@ export function KvScopeBar({
   envs,
   projects,
   presence,
+  queryFor = () => "",
   actions,
 }: {
   mount: string;
@@ -59,6 +60,8 @@ export function KvScopeBar({
   envs: EnvOption[];
   projects: ProjectOption[];
   presence: Record<string, EnvPresence>;
+  /** Query string that keeps the side-by-side environments when moving to `mount`. */
+  queryFor?: (mount: string) => string;
   actions?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -68,7 +71,7 @@ export function KvScopeBar({
   const pathSegs = [mount, ...segments];
   const fullPath = pathSegs.join("/");
 
-  const hrefFor = (m: string) => secretsHref(m, ...segments);
+  const hrefFor = (m: string) => secretsHref(m, ...segments) + queryFor(m);
 
   return (
     <div className="px-4 py-3 md:px-6">
@@ -117,7 +120,7 @@ export function KvScopeBar({
                         current={p.project === projectSeg}
                         onSelect={() => {
                           close();
-                          router.push(secretsHref(mount, p.project));
+                          router.push(secretsHref(mount, p.project) + queryFor(mount));
                         }}
                       >
                         <ColorDot color={p.color} className="size-2 shrink-0" />
@@ -214,7 +217,7 @@ export function KvScopeBar({
               <React.Fragment key={i}>
                 {i > 0 ? <span aria-hidden>/</span> : null}
                 <Link
-                  href={secretsHref(...pathSegs.slice(0, i + 1))}
+                  href={secretsHref(...pathSegs.slice(0, i + 1)) + queryFor(mount)}
                   className="truncate rounded-sm py-0.5 transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                 >
                   {seg}
@@ -235,6 +238,7 @@ export function KvScopeBar({
               segments={segments}
               envs={envs}
               presence={presence}
+              queryFor={queryFor}
             />
           </>
         ) : null}
@@ -270,11 +274,13 @@ function EnvironmentStrip({
   segments,
   envs,
   presence,
+  queryFor,
 }: {
   mount: string;
   segments: string[];
   envs: EnvOption[];
   presence: Record<string, EnvPresence>;
+  queryFor: (mount: string) => string;
 }) {
   if (envs.length < 2) return null;
 
@@ -291,7 +297,7 @@ function EnvironmentStrip({
           return (
             <li key={env.mount}>
               <Link
-                href={secretsHref(env.mount, ...segments)}
+                href={secretsHref(env.mount, ...segments) + queryFor(env.mount)}
                 aria-current={isCurrent ? "page" : undefined}
                 title={
                   isCurrent
