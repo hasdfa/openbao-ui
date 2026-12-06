@@ -86,6 +86,48 @@ test("kv: deep-link straight to a secret resolves (no 404)", async ({ page }) =>
   await expect(page.getByText("version 1")).toBeVisible();
 });
 
+test("kv: a folder lists each secret's fields and values", async ({ page }) => {
+  const folder = `table-${Date.now()}`;
+  await page.goto("/");
+  await page.fill("#token", TOKEN);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  await page.goto("/ui2/secrets/secret");
+  await page.getByRole("button", { name: "New secret" }).click();
+  await page.fill("#secret-name", `${folder}/app`);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByPlaceholder("key").first().fill("API_TOKEN");
+  await dialog.getByPlaceholder("value").first().fill("s3cr3t-value");
+  await dialog.getByRole("button", { name: "Add field" }).click();
+  await dialog.getByPlaceholder("key").nth(1).fill("REGION");
+  await dialog.getByPlaceholder("value").nth(1).fill("eu-central-1");
+  await page.getByRole("button", { name: "Create secret" }).click();
+  await expect(page.getByText("version 1")).toBeVisible();
+
+  // the folder shows the field without opening the secret; the value stays masked
+  await page.goto(`/ui2/secrets/secret/${folder}`);
+  const field = page.getByRole("rowheader", { name: "API_TOKEN" });
+  await expect(field).toBeVisible();
+  await expect(page.getByText("s3cr3t-value")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show API_TOKEN" }).click();
+  await expect(page.getByText("s3cr3t-value")).toBeVisible();
+
+  // the filter finds a secret by one of its fields
+  const filter = page.getByPlaceholder("Filter secrets and fields…");
+  await filter.fill("api_tok");
+  await expect(field).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "REGION" })).toHaveCount(0);
+  await filter.fill("no-such-field");
+  await expect(field).toHaveCount(0);
+
+  // opening a secret found by a field keeps it in the list beside its panel
+  await filter.fill("api_tok");
+  await page.getByRole("button", { name: /^app/ }).click();
+  await expect(page.getByText("version 1")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^app/ })).toBeVisible();
+});
+
 test("structure: cross-environment tree shows a secret and its values", async ({ page }) => {
   const folder = `struct-${Date.now()}`;
   const path = `${folder}/cfg`;

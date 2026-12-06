@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { allows, usePathCaps } from "@/lib/acl";
 import { BaoError, baoFetch } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
 
@@ -216,6 +217,41 @@ export function useKvListAcross(
   });
 }
 
+async function readKvSecret(
+  namespace: string,
+  m: string,
+  p: string,
+  v2: boolean,
+  version?: number,
+  signal?: AbortSignal,
+): Promise<KvSecret> {
+  if (v2) {
+    const res = await baoFetch<{ data: KvSecret }>({
+      path: `${m}/data/${p}`,
+      namespace,
+      query: version ? { version } : undefined,
+      signal,
+    });
+    return res.data;
+  }
+  // v1: fields live directly under `data`; wrap to the v2-ish shape the UI uses
+  const res = await baoFetch<{ data: Record<string, unknown> }>({
+    path: `${m}/${p}`,
+    namespace,
+    signal,
+  });
+  return {
+    data: res.data ?? {},
+    metadata: {
+      version: 1,
+      created_time: "",
+      deletion_time: "",
+      destroyed: false,
+      custom_metadata: null,
+    },
+  };
+}
+
 /** Read a secret (optionally a specific version). */
 export function useKvSecret(mount: string, path: string, version?: number) {
   const { namespace } = useNamespace();
@@ -225,31 +261,7 @@ export function useKvSecret(mount: string, path: string, version?: number) {
   return useQuery({
     queryKey: ["kv-secret", namespace, m, p, version ?? "latest", v2],
     enabled: !!p && v2 !== undefined,
-    queryFn: async () => {
-      if (v2) {
-        const res = await baoFetch<{ data: KvSecret }>({
-          path: `${m}/data/${p}`,
-          namespace,
-          query: version ? { version } : undefined,
-        });
-        return res.data;
-      }
-      // v1: fields live directly under `data`; wrap to the v2-ish shape the UI uses
-      const res = await baoFetch<{ data: Record<string, unknown> }>({
-        path: `${m}/${p}`,
-        namespace,
-      });
-      return {
-        data: res.data ?? {},
-        metadata: {
-          version: 1,
-          created_time: "",
-          deletion_time: "",
-          destroyed: false,
-          custom_metadata: null,
-        },
-      } as KvSecret;
-    },
+    queryFn: () => readKvSecret(namespace, m, p, v2 === true, version),
   });
 }
 
@@ -303,10 +315,12 @@ export type KvRowMeta = { version: number; updated: string | null };
 const META_CONCURRENCY = 6;
 let metaInFlight = 0;
 const metaQueue: (() => void)[] = [];
-async function throttled<T>(fn: () => Promise<T>): Promise<T> {
+async function throttled<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (metaInFlight >= META_CONCURRENCY) await new Promise<void>((r) => metaQueue.push(r));
   metaInFlight++;
   try {
+    // Aborted while it waited its turn: nobody wants the answer any more.
+    signal?.throwIfAborted();
     return await fn();
   } finally {
     metaInFlight--;
@@ -360,6 +374,98 @@ export function useKvRowMeta(mount: string, paths: string[], enabled: boolean) {
         meta,
         loading: active && results.some((r) => r.isLoading),
         available: active,
+      };
+    },
+  });
+}
+
+/** How many secrets a listing will read values for before showing names only. */
+export const KV_FOLDER_VALUES_LIMIT = 25;
+
+export type KvFolderValue =
+  | { status: "loading" | "denied" | "deleted" | "error" }
+  | { status: "ok"; data: Record<string, unknown> };
+
+/**
+ * What a listing may show for one secret. Fails closed: nothing is "ok" without
+ * data, and nothing is read before OpenBao has said the token may read it.
+ */
+export function kvFolderValue(s: {
+  secret?: KvSecret;
+  /** Capabilities on the secret's data path; undefined until the check answers. */
+  caps?: string[];
+  capsFailed: boolean;
+  /** HTTP status of a failed read, when there was one. */
+  readStatus?: number;
+  readFailed: boolean;
+}): KvFolderValue {
+  if (s.capsFailed) return { status: "error" };
+  if (!s.caps) return { status: "loading" };
+  if (!allows(s.caps, ["read"]) || s.readStatus === 403) return { status: "denied" };
+  if (s.secret) return { status: "ok", data: s.secret.data ?? {} };
+  // A soft-deleted or destroyed current version reads as 404.
+  if (s.readStatus === 404) return { status: "deleted" };
+  return { status: s.readFailed ? "error" : "loading" };
+}
+
+/**
+ * Current values of the secrets in one folder, so a listing can show fields and
+ * values without opening each secret. Shares the `kv-secret` cache.
+ *
+ * Asks OpenBao which secrets the token may read (one request) and reads only
+ * those. Reading blindly would log one denied request per secret for a person
+ * who can list a folder but was only browsing it.
+ */
+export function useKvFolderValues(mount: string, paths: string[], enabled: boolean) {
+  const { namespace } = useNamespace();
+  const v2 = useKvIsV2(mount);
+  const m = stripSlash(mount);
+  const active = enabled && v2 !== undefined && paths.length <= KV_FOLDER_VALUES_LIMIT;
+  const capPath = (path: string) =>
+    v2 ? `${m}/data/${stripSlash(path)}` : `${m}/${stripSlash(path)}`;
+  // Not wanted means not observed, which is what lets queued reads be dropped.
+  const wanted = active ? paths : [];
+  const caps = usePathCaps(wanted.map(capPath));
+
+  return useQueries({
+    queries: wanted.map((path) => {
+      const p = stripSlash(path);
+      return {
+        queryKey: ["kv-secret", namespace, m, p, "latest", v2],
+        enabled: allows(caps.data?.[capPath(path)], ["read"]),
+        staleTime: 30_000,
+        // Taking the signal lets TanStack abort these when the folder is left,
+        // so reads still waiting in the queue are never sent.
+        queryFn: ({ signal }: { signal: AbortSignal }) =>
+          throttled(() => readKvSecret(namespace, m, p, v2 === true, undefined, signal), signal),
+      };
+    }),
+    combine: (results) => {
+      // Secret names are arbitrary strings: no prototype to collide with.
+      const values: Record<string, KvFolderValue> = Object.create(null);
+      wanted.forEach((path, i) => {
+        const r = results[i];
+        values[path] = kvFolderValue({
+          // Keep cached data out of sight once a refetch has been refused.
+          secret: r.isError ? undefined : r.data,
+          caps: caps.data?.[capPath(path)],
+          capsFailed: caps.isError,
+          readStatus: r.error instanceof BaoError ? r.error.status : undefined,
+          readFailed: r.isError,
+        });
+      });
+      return {
+        values,
+        available: active,
+        // `refetch` ignores `enabled`, so retry only what "Could not load" covers:
+        // the check first, and never a read OpenBao answered with 403 or 404.
+        retry: () => {
+          if (caps.isError) return void caps.refetch();
+          for (const r of results) {
+            const settled = r.error instanceof BaoError && [403, 404].includes(r.error.status);
+            if (r.isError && !settled) void r.refetch();
+          }
+        },
       };
     },
   });
