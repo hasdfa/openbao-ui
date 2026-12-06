@@ -47,7 +47,8 @@ env:
 jobs:
   publish:
     name: Validate, test image & push (ghcr.io)
-    runs-on: ubuntu-latest
+    # Playwright 1.60 has no Chromium system packages for Ubuntu 26.04 (`ubuntu-latest`).
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write # required to push to GHCR
