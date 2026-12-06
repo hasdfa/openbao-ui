@@ -531,27 +531,6 @@ export function KvTable({
         </p>
       ) : null}
 
-      {changeCount > 0 ? (
-        <SaveBar
-          changes={changeCount}
-          secrets={touchedSecrets}
-          unversioned={cols.some(
-            (c) =>
-              !c.env.v2 &&
-              (drafts.some((d) => d.mount === c.env.mount) ||
-                newKeysShown.some((n) => c.env.mount in n.values)),
-          )}
-          errors={saveErrors}
-          envName={envLabel}
-          pending={saveFields.isPending}
-          onSave={saveAll}
-          onDiscard={() => {
-            setEdits(NO_EDITS);
-            setSaveErrors([]);
-          }}
-        />
-      ) : null}
-
       {/* bulk action bar — only appears with a selection, never a hover reveal */}
       {active.length > 0 ? (
         <div className="flex flex-wrap items-center gap-3 border-b bg-accent/50 px-4 py-2 md:px-6">
@@ -815,6 +794,28 @@ export function KvTable({
           />
         ) : null}
       </div>
+
+      {/* Below the list, so staging the first edit does not push the rows down. */}
+      {changeCount > 0 ? (
+        <SaveBar
+          changes={changeCount}
+          secrets={touchedSecrets}
+          unversioned={cols.some(
+            (c) =>
+              !c.env.v2 &&
+              (drafts.some((d) => d.mount === c.env.mount) ||
+                newKeysShown.some((n) => c.env.mount in n.values)),
+          )}
+          errors={saveErrors}
+          envName={envLabel}
+          pending={saveFields.isPending}
+          onSave={saveAll}
+          onDiscard={() => {
+            setEdits(NO_EDITS);
+            setSaveErrors([]);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

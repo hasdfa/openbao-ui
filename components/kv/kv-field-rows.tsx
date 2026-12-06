@@ -165,9 +165,18 @@ function ValueCell({
     }
   }
 
-  if (text !== null) {
+  const editing = text !== null;
+  const visible = editing || staged || (shown && stored !== undefined);
+  // The editor takes the display's exact box, and the action slot keeps its width
+  // whether it holds show/copy, Undo or nothing, so editing never moves the row.
+  const box = "block min-w-0 flex-1 rounded border px-1.5 py-1 text-left font-mono leading-5";
+  let slot = big ? "min-w-22" : "min-w-16";
+  if (quietActions) slot = "min-w-8 [@media(hover:none)]:min-w-16";
+
+  let content: React.ReactNode;
+  if (editing) {
     const multiline = current.includes("\n");
-    return (
+    content = (
       <textarea
         autoFocus
         value={text}
@@ -184,84 +193,96 @@ function ValueCell({
             close(text, true);
           }
         }}
-        className="my-1 block w-full resize-none rounded-md border border-ring bg-background px-1.5 py-1 font-mono text-sm outline-none ring-2 ring-ring/40"
+        className={cn(
+          box,
+          "max-h-40 resize-none border-ring bg-background text-foreground outline-none ring-2 ring-ring/40 [field-sizing:content] [overflow-wrap:anywhere]",
+        )}
       />
+    );
+  } else {
+    let body: React.ReactNode = "••••••••••";
+    if (visible) body = current || <span className="italic text-muted-foreground/60">empty</span>;
+    else if (stored === undefined) body = <span className="text-muted-foreground/50">—</span>;
+    let hint = "Edit";
+    if (staged) hint = "Not saved yet. Click to edit.";
+    else if (stored === undefined) hint = "Add a value";
+    const look = cn(
+      box,
+      "border-transparent text-muted-foreground",
+      visible ? "max-h-40 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate",
+      staged && "border-amber-500/40 bg-amber-500/10 text-foreground",
+    );
+    content = state.editable ? (
+      <button
+        ref={editButton}
+        type="button"
+        onClick={() => {
+          base.current = state.version;
+          closed.current = false;
+          setText(current);
+        }}
+        title={hint}
+        aria-label={`Edit ${name}${where}`}
+        className={cn(
+          look,
+          "cursor-text transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+        )}
+      >
+        {body}
+      </button>
+    ) : (
+      <span className={look}>{body}</span>
     );
   }
 
-  const visible = staged || (shown && stored !== undefined);
-  let body: React.ReactNode = "••••••••••";
-  if (visible) body = current || <span className="italic text-muted-foreground/60">empty</span>;
-  else if (stored === undefined) body = <span className="text-muted-foreground/50">—</span>;
-  let hint = "Edit";
-  if (staged) hint = "Not saved yet. Click to edit.";
-  else if (stored === undefined) hint = "Add a value";
-  const look = cn(
-    "block min-w-0 flex-1 rounded px-1.5 py-1 text-left font-mono text-muted-foreground",
-    visible ? "max-h-40 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate",
-    staged && "bg-amber-500/10 text-foreground ring-1 ring-inset ring-amber-500/40",
-  );
-
-  return (
-    <div className="relative -mx-1.5 flex min-w-0 items-center gap-0.5">
-      {state.editable ? (
-        <button
-          ref={editButton}
-          type="button"
-          onClick={() => {
-            base.current = state.version;
-            closed.current = false;
-            setText(current);
-          }}
-          title={hint}
-          aria-label={`Edit ${name}${where}`}
-          className={cn(
-            look,
-            "cursor-text transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-          )}
-        >
-          {body}
-        </button>
-      ) : (
-        <span className={look}>{body}</span>
-      )}
-      {staged ? (
+  let actions: React.ReactNode = null;
+  if (!editing && staged) {
+    actions = (
+      <Button
+        variant="ghost"
+        size="icon"
+        className={size}
+        onClick={() => {
+          refocus.current = true;
+          onRevert();
+        }}
+        title="Undo this change"
+        aria-label={`Undo change to ${name}${where}`}
+      >
+        <Undo2 />
+      </Button>
+    );
+  } else if (!editing && stored !== undefined) {
+    actions = (
+      <span
+        className={cn(
+          "flex shrink-0",
+          // Floats over the end of the value so three columns keep their width.
+          quietActions &&
+            "rounded-md bg-background shadow-xs ring-1 ring-border transition-opacity duration-150 [@media(hover:hover)]:absolute [@media(hover:hover)]:right-0 [@media(hover:hover)]:top-1/2 [@media(hover:hover)]:-translate-y-1/2 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus-within:opacity-100 [@media(hover:hover)]:group-hover/field:opacity-100",
+        )}
+      >
         <Button
           variant="ghost"
           size="icon"
           className={size}
-          onClick={() => {
-            refocus.current = true;
-            onRevert();
-          }}
-          title="Undo this change"
-          aria-label={`Undo change to ${name}${where}`}
+          onClick={() => setShown((v) => !v)}
+          title={shown ? "Hide" : "Show"}
+          aria-label={`${shown ? "Hide" : "Show"} ${name}${where}`}
+          aria-pressed={shown}
         >
-          <Undo2 />
+          {shown ? <EyeOff /> : <Eye />}
         </Button>
-      ) : stored !== undefined ? (
-        <span
-          className={cn(
-            "flex shrink-0",
-            // Floats over the end of the value so three columns keep their width.
-            quietActions &&
-              "rounded-md bg-background shadow-xs ring-1 ring-border transition-opacity duration-150 [@media(hover:hover)]:absolute [@media(hover:hover)]:right-0 [@media(hover:hover)]:top-1/2 [@media(hover:hover)]:-translate-y-1/2 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus-within:opacity-100 [@media(hover:hover)]:group-hover/field:opacity-100",
-          )}
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            className={size}
-            onClick={() => setShown((v) => !v)}
-            title={shown ? "Hide" : "Show"}
-            aria-label={`${shown ? "Hide" : "Show"} ${name}${where}`}
-            aria-pressed={shown}
-          >
-            {shown ? <EyeOff /> : <Eye />}
-          </Button>
-          <CopyButton value={stored} className={size} />
-        </span>
-      ) : null}
+        <CopyButton value={stored} className={size} />
+      </span>
+    );
+  }
+
+  return (
+    <div className="relative -mx-1.5 flex min-w-0 items-center gap-0.5">
+      {content}
+      {/* Only an editable cell can swap its actions for Undo or the editor. */}
+      {state.editable ? <span className={cn("flex shrink-0 justify-end", slot)}>{actions}</span> : actions}
     </div>
   );
 }
@@ -460,7 +481,7 @@ export function SaveBar({
   onDiscard: () => void;
 }) {
   return (
-    <div className="border-b bg-amber-500/10 px-4 py-2 md:px-6">
+    <div className="border-t bg-amber-500/10 px-4 py-2 md:px-6">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm font-medium tabular-nums">
           {changes} unsaved change{changes === 1 ? "" : "s"}
