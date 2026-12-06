@@ -81,10 +81,23 @@ start_openbao() {
   else
     migrate_legacy_file_storage
     mkdir -p "$RAFT_DIR"
-    echo "[entrypoint] starting OpenBao with /bao/config/openbao.hcl"
-    bao server -config=/bao/config/openbao.hcl &
+    config=/bao/config/openbao.hcl
+    if [ -n "${BAO_SEAL_STATIC_KEY:-}" ]; then
+      # Auto-unseal: OpenBao reads the key from its environment, so the key
+      # never reaches the disk. Without the variable the config is unchanged.
+      config=/tmp/openbao.hcl
+      {
+        cat /bao/config/openbao.hcl
+        printf '\nseal "static" {\n  current_key_id = "static-1"\n  current_key    = "env://BAO_SEAL_STATIC_KEY"\n}\n'
+      } > "$config"
+      echo "[entrypoint] auto-unseal is on (static key from BAO_SEAL_STATIC_KEY)"
+    fi
+    echo "[entrypoint] starting OpenBao with $config"
+    bao server -config="$config" &
   fi
   BAO_PID=$!
+  # Only OpenBao needs the key. Keep it out of the environment of the UI server.
+  unset BAO_SEAL_STATIC_KEY
 }
 
 wait_for_openbao() {

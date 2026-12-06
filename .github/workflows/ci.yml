@@ -78,6 +78,10 @@ jobs:
       - name: Storage migration from `file`
         run: docker/test-storage-migration.sh openbao-ui:ci
 
+      # With BAO_SEAL_STATIC_KEY the instance must unseal itself after a restart.
+      - name: Auto-unseal with a static key
+        run: docker/test-static-seal.sh openbao-ui:ci
+
       - name: Container logs on failure
         if: failure()
         run: docker logs openbao-ui || true
