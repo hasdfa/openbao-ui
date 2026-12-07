@@ -16,6 +16,21 @@ export function useDialogClose(fallback: () => void): () => void {
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+export function trapDialogTab(e: React.KeyboardEvent<HTMLElement>) {
+  if (e.key !== "Tab") return;
+  const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE));
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 // Minimal modal: overlay + centered panel, closes on Esc / overlay click.
 // Most callers mount it conditionally, so dismissals play the exit here first
 // and only then call onClose; an `open` prop flipped to false exits the same way.
@@ -90,21 +105,6 @@ export function Dialog({
     }
   }
 
-  function trapTab(e: React.KeyboardEvent) {
-    if (e.key !== "Tab" || !panelRef.current) return;
-    const items = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
-
   return (
     <DialogContext.Provider value={{ titleId, close }}>
       <div
@@ -126,7 +126,7 @@ export function Dialog({
           tabIndex={-1}
           data-state={leaving ? "closed" : "open"}
           onAnimationEnd={onExitEnd}
-          onKeyDown={trapTab}
+          onKeyDown={trapDialogTab}
           className={cn(
             "w-full max-w-lg rounded-2xl border bg-card p-6 shadow-xl outline-none duration-200 ease-out animate-in fade-in-0 zoom-in-95 data-[state=closed]:duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-98",
             className,

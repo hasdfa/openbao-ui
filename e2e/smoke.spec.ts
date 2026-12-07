@@ -545,7 +545,7 @@ test("team: create a role and assign it to a member", async ({ page }) => {
 
   await page.getByRole("button", { name: member }).click();
   await expect(page.getByText("No roles assigned.")).toBeVisible();
-  await page.locator("select").selectOption({ label: "viewer" });
+  await page.getByRole("combobox", { name: "Assign a role" }).selectOption({ label: "viewer" });
 
   // the role badge + its remove control appear
   await expect(page.getByRole("button", { name: "Remove viewer" })).toBeVisible();
@@ -809,7 +809,7 @@ test("login customization: branding + method discovery", async ({ page }) => {
   // enable an OIDC method and surface it on the login page (listing_visibility)
   await page.goto("/ui2/access/auth");
   await page.getByRole("button", { name: "Enable method" }).click();
-  await page.getByRole("dialog").locator("select").selectOption("oidc");
+  await page.getByRole("dialog").getByRole("combobox", { name: "Type", exact: true }).selectOption("oidc");
   await page.getByRole("button", { name: "Enable", exact: true }).click();
   // select the freshly enabled method from the list, then open Tune
   await page.getByRole("button", { name: /^oidc\// }).click();

@@ -12,6 +12,7 @@ import {
 import { useRouter } from "next/navigation";
 import * as React from "react";
 
+import { trapDialogTab } from "@/components/ui/dialog";
 import { useTheme } from "@/components/theme";
 import { useMounts } from "@/lib/kv";
 import { secretsHref } from "@/lib/secrets-href";
@@ -32,23 +33,32 @@ export function CommandPalette() {
   const [query, setQuery] = React.useState("");
   const [active, setActive] = React.useState(0);
 
+  const origin = React.useRef<HTMLElement | null>(null);
+  const show = React.useCallback(() => {
+    origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setOpen(true);
+  }, []);
+
   // global ⌘K / Ctrl+K
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setOpen((o) => !o);
+        if (open) setOpen(false);
+        else show();
       }
       if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [open, show]);
 
   React.useEffect(() => {
     if (open) {
       setQuery("");
       setActive(0);
+      const trigger = origin.current;
+      return () => trigger?.focus();
     }
   }, [open]);
 
@@ -121,7 +131,7 @@ export function CommandPalette() {
   return (
     <>
       <button
-        onClick={() => setOpen(true)}
+        onClick={show}
         className="flex w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-sm text-muted-foreground shadow-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       >
         <Search className="size-4" />
@@ -139,6 +149,7 @@ export function CommandPalette() {
             role="dialog"
             aria-modal="true"
             aria-label="Command palette"
+            onKeyDown={trapDialogTab}
             className="w-full max-w-xl overflow-hidden rounded-2xl border bg-card shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >

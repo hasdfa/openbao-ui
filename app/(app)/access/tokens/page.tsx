@@ -225,8 +225,8 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
               className="font-mono"
             />
           </div>
-          <div className="flex gap-3">
-            <div className="flex flex-1 flex-col gap-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
               <Label htmlFor="t-ttl">TTL</Label>
               <Input
                 id="t-ttl"
@@ -235,7 +235,7 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
                 placeholder="1h"
               />
             </div>
-            <div className="flex flex-1 flex-col gap-2">
+            <div className="flex flex-col gap-2">
               <Label htmlFor="t-role">Role (optional)</Label>
               <select
                 id="t-role"

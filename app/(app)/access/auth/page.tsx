@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { DetailPane, ListDetail, ListPane } from "@/components/list-detail";
 import { BaoError } from "@/lib/bao-client";
 import { oidcCallbackUrl, useUiConfig } from "@/lib/ui-config";
@@ -961,9 +960,9 @@ function RolesPanel({
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <Label>{label}</Label>
+    <label className="flex min-w-0 flex-col gap-2">
+      <span className="text-sm font-medium leading-none">{label}</span>
       {children}
-    </div>
+    </label>
   );
 }

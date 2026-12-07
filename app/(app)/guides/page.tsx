@@ -49,7 +49,7 @@ export default function GuidesPage() {
   const envName = (m: string) => labels?.[labelKey("environment", `${m}/`)]?.label || m;
 
   return (
-    <div className="mx-auto max-w-4xl p-8">
+    <div className="mx-auto max-w-4xl px-4 py-6 sm:p-8">
       <PageHeader
         title={
           <span className="flex items-center gap-2">
@@ -71,14 +71,14 @@ export default function GuidesPage() {
       ) : (
         <>
           <div className="mb-6 flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-sm">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
                 <FieldLabel htmlFor="guide-env">Environment</FieldLabel>
                 <select
                   id="guide-env"
                   value={mount}
                   onChange={(e) => setMount(e.target.value)}
-                  className="h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   {envs.map((m) => (
                     <option key={m} value={m}>
@@ -132,7 +132,7 @@ export default function GuidesPage() {
 
           {auth === "approle" ? (
             <div className="mb-6 overflow-hidden rounded-xl border bg-card shadow-sm">
-              <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-2">
+              <div className="flex flex-col gap-3 border-b bg-muted/40 px-4 py-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="text-sm font-semibold">1. Create the app identity</div>
                   <p className="text-xs text-muted-foreground">
@@ -141,7 +141,7 @@ export default function GuidesPage() {
                     your service logs in with (no human token in production).
                   </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                   <Button size="sm" variant="outline" onClick={() => setIssuing(true)}>
                     <Wand2 /> Create it for me
                   </Button>
@@ -166,7 +166,7 @@ export default function GuidesPage() {
           ) : null}
 
           <Tabs defaultValue="cli">
-            <TabsList className="flex-wrap">
+            <TabsList className="h-auto flex-wrap">
               {snippets.map((s) => (
                 <TabsTrigger key={s.id} value={s.id}>
                   {s.label}

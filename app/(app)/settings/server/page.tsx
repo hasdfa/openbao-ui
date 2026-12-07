@@ -93,8 +93,9 @@ function LoggingCard() {
       </p>
       <div className="flex items-end gap-2">
         <div className="flex flex-col gap-2">
-          <span className="text-sm text-muted-foreground">Level</span>
+          <label htmlFor="log-level" className="text-sm text-muted-foreground">Level</label>
           <select
+            id="log-level"
             value={level}
             onChange={(e) => setLevel2(e.target.value)}
             className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

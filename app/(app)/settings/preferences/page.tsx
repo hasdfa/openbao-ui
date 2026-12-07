@@ -96,14 +96,14 @@ export default function PreferencesPage() {
           checked={prefs.revealSecrets}
           onChange={(v) => setPref("revealSecrets", v)}
         />
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <span>
             <span className="block text-sm font-medium">Default editor</span>
             <span className="block text-sm text-muted-foreground">
               How the secret editor opens for new/edited secrets.
             </span>
           </span>
-          <div className="flex gap-1 rounded-md border p-0.5">
+          <div className="flex max-w-full flex-wrap gap-1 rounded-md border p-0.5">
             {EDITOR_MODES.map((m) => (
               <button
                 key={m.value}
@@ -124,8 +124,9 @@ export default function PreferencesPage() {
 
       <Section title="Notifications & refresh">
         <div className="flex items-center justify-between gap-4">
-          <Label className="flex-1">Toast duration</Label>
+          <Label htmlFor="toast-duration" className="flex-1">Toast duration</Label>
           <select
+            id="toast-duration"
             value={prefs.toastDurationMs}
             onChange={(e) => setPref("toastDurationMs", Number(e.target.value))}
             className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -137,8 +138,9 @@ export default function PreferencesPage() {
           </select>
         </div>
         <div className="flex items-center justify-between gap-4">
-          <Label className="flex-1">Audit log refresh</Label>
+          <Label htmlFor="audit-refresh" className="flex-1">Audit log refresh</Label>
           <select
+            id="audit-refresh"
             value={prefs.auditRefreshMs}
             onChange={(e) => setPref("auditRefreshMs", Number(e.target.value))}
             className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
