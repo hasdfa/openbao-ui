@@ -316,8 +316,8 @@ docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 \
 
 - The UI keeps its own settings (labels, roles, branding) in `/data/ui.db`.
   Mount a volume there. OpenBao's data stays on your server.
-- Tags: `:X.Y.Z` for a UI release (never overwritten), `:latest` and
-  `:sha-<commit>` for `main`.
+- Tags: `:X.Y.Z` for a UI release (never overwritten), `:latest` from `main`,
+  and `:sha-<commit>` for any non-release build of the pinned OpenBao.
 - For a private CA, mount the CA bundle and set `NODE_EXTRA_CA_CERTS` to its path.
 - Compatibility and hardened transport work as described above. In compatibility mode
   the UI proxies `/v1` and `/ui` to `OPENBAO_ADDR`.
