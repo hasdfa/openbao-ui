@@ -1,6 +1,7 @@
 #!/bin/sh
 # Boots OpenBao (background) and the Next.js server (foreground) in one image.
 set -eu
+ulimit -c 0
 
 OPENBAO_ADDR="${OPENBAO_ADDR:-http://127.0.0.1:8200}"
 
@@ -74,10 +75,10 @@ EOF
 
 start_openbao() {
   if [ "${BAO_DEV:-0}" = "1" ]; then
-    echo "[entrypoint] starting OpenBao in DEV mode (root token: ${BAO_DEV_ROOT_TOKEN_ID:-root})"
-    # Dev mode is unsealed and in-memory — convenient, NOT for production.
-    BAO_DEV_ROOT_TOKEN_ID="${BAO_DEV_ROOT_TOKEN_ID:-root}" \
-      bao server -dev -dev-listen-address=127.0.0.1:8200 &
+    : "${BAO_DEV_ROOT_TOKEN_ID:?BAO_DEV_ROOT_TOKEN_ID is required when BAO_DEV=1}"
+    echo "[entrypoint] starting OpenBao in DEV mode"
+    # OpenBao's dev banner can contain the root token and unseal key.
+    bao server -dev -dev-no-store-token -dev-listen-address=127.0.0.1:8200 >/dev/null 2>&1 &
   else
     migrate_legacy_file_storage
     mkdir -p "$RAFT_DIR"
@@ -96,8 +97,8 @@ start_openbao() {
     bao server -config="$config" &
   fi
   BAO_PID=$!
-  # Only OpenBao needs the key. Keep it out of the environment of the UI server.
-  unset BAO_SEAL_STATIC_KEY
+  # Keep OpenBao startup credentials out of Next.js's environment.
+  unset BAO_SEAL_STATIC_KEY BAO_DEV_ROOT_TOKEN_ID
 }
 
 wait_for_openbao() {

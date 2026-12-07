@@ -5,19 +5,18 @@
 #   entrypoint.sh -> docker/entrypoint.sh
 #   docker-entrypoint.sh -> docker/docker-entrypoint.sh
 #   openbao.hcl   -> docker/openbao.hcl
-# The OpenBao binary is copied from the official image, tagged to match this
-# exact OpenBao version (tag parity). CI/publish pass OPENBAO_VERSION explicitly
-# (from the repo's `.openbao-version` pin); this default is the local fallback.
-# Override OPENBAO_IMAGE to pin a digest instead.
-ARG OPENBAO_VERSION=2.7.3
-ARG OPENBAO_IMAGE=quay.io/openbao/openbao:${OPENBAO_VERSION}
+# CI/publish pass OPENBAO_IMAGE as an immutable ref. Keep the local fallback
+# aligned with .openbao-version and .openbao-image.
+ARG OPENBAO_VERSION
+ARG OPENBAO_IMAGE=quay.io/openbao/openbao:${OPENBAO_VERSION:-2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9}
 # The last OpenBao that can read `file` storage. Only the entrypoint's one-time
 # migration of volumes from older images runs it; drop once those are migrated.
-ARG LEGACY_OPENBAO_VERSION=2.6.3
+ARG LEGACY_OPENBAO_VERSION
+ARG LEGACY_OPENBAO_IMAGE=quay.io/openbao/openbao:${LEGACY_OPENBAO_VERSION:-2.6.3@sha256:a60afafda36337abe833c4a63894bf1095098f29abea4091e7e555a33dd52889}
 FROM ${OPENBAO_IMAGE} AS openbao
-FROM quay.io/openbao/openbao:${LEGACY_OPENBAO_VERSION} AS openbao-legacy
+FROM ${LEGACY_OPENBAO_IMAGE} AS openbao-legacy
 
-FROM node:22-alpine AS runner
+FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
@@ -36,8 +35,6 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/docker-entrypoint.sh \
   && addgroup -S bao && adduser -S bao -G bao \
   && chown -R bao:bao /bao /app
 
-ENV BAO_DEV=1
-ENV BAO_DEV_ROOT_TOKEN_ID=root
 EXPOSE 3000
 USER bao
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

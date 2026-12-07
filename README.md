@@ -84,26 +84,38 @@ JS while the UI still gets live, cacheable reads/writes.
 
 ## Single image (UI + OpenBao)
 
+The image starts OpenBao in persistent single-node Raft mode. With the default
+Compose file, the UI listens on host loopback and Docker stores state in the
+named `openbao-data` volume.
+
 ```bash
-docker build -t openbao-ui .
-docker run --rm -p 3000:3000 -e BAO_DEV=1 -e BAO_DEV_ROOT_TOKEN_ID=root openbao-ui
-# or:
 docker compose up --build
 ```
 
-Then visit <http://localhost:3000> and log in with token `root`.
+On a fresh volume, open <http://localhost:3000/ui2/login> to initialize OpenBao,
+save the keys, and unseal it. For production, put an HTTPS reverse proxy in front
+of the loopback listener and set `OPENBAO_UI_PUBLIC_URL` to the public origin.
 
-- **Dev mode** (`BAO_DEV=1`, default): in-memory, auto-unsealed, fixed root
-  token — great for trying it out, **not** for production.
-- **Non-dev** (`BAO_DEV=0`): boots from `docker/openbao.hcl` (single-node raft
-  storage). The instance starts **sealed/uninitialized** — the UI detects this
-  at `/ui2/login` and walks you through the built-in **initialize → save keys →
-  unseal** flow. Mount a volume at `/bao/file` to persist storage.
+#### Development with Docker
+
+The separate dev Compose file selects `BAO_DEV=1`. Set a development-only
+token and use it to sign in at <http://localhost:3000>. Dev mode starts
+auto-unsealed and loses its OpenBao state when the container stops.
+
+```bash
+BAO_DEV_ROOT_TOKEN_ID=local-dev-token docker compose -f docker-compose.dev.yml up --build
+```
+
+For `docker run`, pass `--init -p 127.0.0.1:3000:3000 -e BAO_DEV=1` and
+`-e BAO_DEV_ROOT_TOKEN_ID` with the token exported in your shell. For persistent
+mode with `docker run`, mount your storage volume at `/bao/file`. See the
+[deployment security guide](docs/deployment-security.md) for reusing a volume.
 
 #### Auto-unseal with a static key
 
 Without a seal key, OpenBao starts sealed after every restart and waits for the
-unseal keys. Set `BAO_SEAL_STATIC_KEY` to make it unseal itself:
+unseal keys. Set `BAO_SEAL_STATIC_KEY` in the Compose environment or pass
+`-e BAO_SEAL_STATIC_KEY` to `docker run` to make it unseal itself:
 
 ```bash
 openssl rand -base64 32   # the value of BAO_SEAL_STATIC_KEY
@@ -194,14 +206,19 @@ it**, so picking a tag picks the OpenBao inside:
 
 | Our image (`ghcr.io/hasdfa/openbao-ui`) | Embedded OpenBao |
 | --- | --- |
-| `:2.5.5`, `:2.5`, `:2` | `quay.io/openbao/openbao:2.5.5` |
+| `:2.7.3`, `:2.7`, `:2` | `quay.io/openbao/openbao:2.7.3` |
 | `:latest` | newest released OpenBao |
 | `:sha-<commit>` | immutable, per-commit |
 
-- The version is pinned in **`.openbao-version`** (single source of truth). CI,
-  the published image, and local `docker build` all read it, so the OpenBao
-  binary inside always matches the tag. Override per build with
-  `--build-arg OPENBAO_VERSION=<x.y.z>`.
+- **`.openbao-version`** records the release version and **`.openbao-image`**
+  records its upstream digest. Both Dockerfiles default to that digest.
+  Override a local build with `--build-arg OPENBAO_VERSION=<x.y.z>` to select
+  an upstream tag or `--build-arg OPENBAO_IMAGE=<ref>` to specify the full
+  image reference.
+- A manual publish can specify `openbao_version` to resolve that release's
+  upstream digest, or also supply `openbao_image` as an explicit digest
+  reference. Publish checks the candidate's embedded version before tagging
+  and pushing the tested image.
 - **Auto-release:** `.github/workflows/sync-openbao.yml` runs weekly — when
   OpenBao cuts a new release it publishes a matching `openbao-ui:<version>`
   image and opens a PR bumping the pin. So **every new OpenBao release gets a

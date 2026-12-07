@@ -30,10 +30,13 @@ jobs:
       packages: read
     outputs:
       version: ${{ steps.check.outputs.version }}
+      image: ${{ steps.check.outputs.image }}
       need_publish: ${{ steps.check.outputs.need_publish }}
       need_bump: ${{ steps.check.outputs.need_bump }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Determine target version & whether we need to act
         id: check
@@ -41,6 +44,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY: ghcr.io
           IMAGE_NAME: ${{ github.repository }}
+          GH_ACTOR: ${{ github.actor }}
           FORCED: ${{ inputs.version }}
         run: |
           set -euo pipefail
@@ -52,7 +56,7 @@ jobs:
             version="$(gh api repos/openbao/openbao/releases/latest --jq .tag_name)"
           fi
           version="${version#v}" # drop any leading v -> matches OpenBao's image tags
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Unexpected OpenBao version '$version'"; exit 1
           fi
           pin="$(tr -d '[:space:]' < .openbao-version)"
@@ -69,7 +73,7 @@ jobs:
           fi
 
           # 3) Is this version already published to our registry?
-          echo "${GH_TOKEN}" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
+          printf '%s\n' "$GH_TOKEN" | docker login "$REGISTRY" -u "$GH_ACTOR" --password-stdin
           if docker manifest inspect "${REGISTRY}/${IMAGE_NAME}:${version}" >/dev/null 2>&1; then
             echo "Image ${IMAGE_NAME}:${version} already published."
             published=true
@@ -80,7 +84,18 @@ jobs:
           need_publish=false; [ "$published" = "false" ] && need_publish=true
           need_bump=false; [ "$version" != "$pin" ] && need_bump=true
 
+          if [ "$need_bump" = "true" ]; then
+            digest="$(docker buildx imagetools inspect "quay.io/openbao/openbao:${version}" --format '{{.Manifest.Digest}}')"
+            image="quay.io/openbao/openbao@${digest}"
+          else
+            image="$(cat .openbao-image)"
+          fi
+          if [[ ! "$image" =~ ^quay\.io/openbao/openbao@sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Invalid immutable OpenBao image reference"; exit 1
+          fi
+
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "need_publish=$need_publish" >> "$GITHUB_OUTPUT"
           echo "need_bump=$need_bump" >> "$GITHUB_OUTPUT"
           echo "::notice::version=$version need_publish=$need_publish need_bump=$need_bump"
@@ -95,25 +110,27 @@ jobs:
     uses: ./.github/workflows/publish.yml
     with:
       openbao_version: ${{ needs.discover.outputs.version }}
+      openbao_image: ${{ needs.discover.outputs.image }}
       make_latest: true
-    secrets: inherit
 
   bump-pin:
     name: Bump .openbao-version (PR)
     needs: [discover, publish]
     # Record the new version in the repo even if publish was skipped because the
-    # image already existed; only skip if the publish actually failed.
-    if: always() && needs.discover.outputs.need_bump == 'true' && needs.publish.result != 'failure'
+    # image already existed.
+    if: always() && needs.discover.outputs.need_bump == 'true' && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Open pin-bump PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.discover.outputs.version }}
+          IMAGE: ${{ needs.discover.outputs.image }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           branch="chore/openbao-${VERSION}"
@@ -125,12 +142,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
           printf '%s\n' "$VERSION" > .openbao-version
-          # Keep the Dockerfile fallbacks aligned with the pin.
-          sed -i -E "s/^ARG OPENBAO_VERSION=.*/ARG OPENBAO_VERSION=${VERSION}/" Dockerfile docker/Dockerfile.runtime
+          printf '%s\n' "$IMAGE" > .openbao-image
+          sed -i "s|^ARG OPENBAO_IMAGE=.*|ARG OPENBAO_IMAGE=quay.io/openbao/openbao:\${OPENBAO_VERSION:-${VERSION}@${IMAGE##*@}}|" Dockerfile docker/Dockerfile.runtime
           git commit -am "chore: bump OpenBao to ${VERSION}"
           git push -u origin "$branch"
           gh pr create \
-            --base "${{ github.event.repository.default_branch }}" \
+            --base "$DEFAULT_BRANCH" \
             --head "$branch" \
             --title "chore: bump OpenBao to ${VERSION}" \
-            --body "Automated by \`sync-openbao\`. A matching \`openbao-ui:${VERSION}\` image (tag parity, OpenBao ${VERSION} embedded) has been published to GHCR. This updates the committed \`.openbao-version\` pin and the Dockerfile fallbacks so local builds and the next \`main\` build track the same version."
+            --body "Automated by \`sync-openbao\`. A matching \`openbao-ui:${VERSION}\` image (tag parity, OpenBao ${VERSION} embedded) has been published to GHCR. This updates the committed version and image pins and the Dockerfile fallbacks so local builds and the next \`main\` build use the same upstream image."
