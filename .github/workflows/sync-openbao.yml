@@ -81,8 +81,10 @@ jobs:
             published=false
           fi
 
-          need_publish=false; [ "$published" = "false" ] && need_publish=true
           need_bump=false; [ "$version" != "$pin" ] && need_bump=true
+          # A pre-existing version tag may have been published with an explicit digest.
+          need_publish=false
+          if [ "$published" = "false" ] || [ "$need_bump" = "true" ]; then need_publish=true; fi
 
           if [ "$need_bump" = "true" ]; then
             digest="$(docker buildx imagetools inspect "quay.io/openbao/openbao:${version}" --format '{{.Manifest.Digest}}')"
@@ -116,9 +118,7 @@ jobs:
   bump-pin:
     name: Bump .openbao-version (PR)
     needs: [discover, publish]
-    # Record the new version in the repo even if publish was skipped because the
-    # image already existed.
-    if: always() && needs.discover.outputs.need_bump == 'true' && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    if: needs.discover.outputs.need_bump == 'true' && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
