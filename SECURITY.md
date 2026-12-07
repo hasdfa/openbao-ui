@@ -65,9 +65,11 @@ traffic, attempts across identities, and requests across replicas. Each local
 limiter retains at most 4,096 hashed identities.
 
 ## OIDC
-- The OIDC login uses a server-generated `client_nonce` (httpOnly cookie) and
-  the provider-returned `state`; the callback validates both. The provider must
-  allow-list this app's callback URL.
+- Each OIDC start stores its client nonce, mount and namespace in a five-minute
+  httpOnly cookie keyed by the authorization state. A browser can have eight
+  pending sign-ins. Each callback consumes its own cookie and OpenBao validates
+  the nonce and authorization code in the original namespace. Register the UI
+  callback URL with the provider.
 
 ## Deployment notes
 - Run behind TLS. The combined image defaults to persistent Raft storage.

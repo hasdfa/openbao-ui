@@ -3,6 +3,31 @@ import { expect, test } from "@playwright/test";
 const hardened = process.env.E2E_TRANSPORT === "hardened";
 const token = process.env.E2E_TOKEN ?? "root";
 
+test("login discovers the selected namespace's OIDC mount and starts sign-in there", async ({ page, request, baseURL }) => {
+  const namespace = `oidc-${Date.now()}`;
+  const headers = { origin: new URL(baseURL!).origin };
+  expect((await request.post("/ui2/api/auth/login", { headers, data: { method: "token", token } })).ok()).toBe(true);
+  const path = `/ui2/api/bao/sys/namespaces/${namespace}`;
+  expect((await request.post(path, { headers, data: {} })).ok()).toBe(true);
+  try {
+    const scoped = { ...headers, "x-vault-namespace": namespace };
+    expect((await request.post("/ui2/api/bao/sys/auth/staff", { headers: scoped, data: {
+      type: "oidc", description: "Team sign-in", config: { listing_visibility: "unauth" },
+    } })).ok()).toBe(true);
+    await page.goto("/ui2/login");
+    const signIn = page.getByRole("button", { name: "Team sign-in" });
+    await expect(signIn).toHaveCount(0);
+    await page.getByRole("button", { name: "Choose a namespace…" }).click();
+    await page.getByLabel("Namespace", { exact: true }).fill(namespace);
+    await expect(signIn).toBeVisible();
+    const started = page.waitForRequest(req => req.url().endsWith("/auth/oidc/start"));
+    await signIn.click();
+    expect((await started).postDataJSON()).toMatchObject({ mount: "staff", namespace });
+  } finally {
+    expect((await request.delete(path, { headers })).ok()).toBe(true);
+  }
+});
+
 test("deployment routes, login hydration and integration address", async ({ page, request, baseURL }) => {
   const apiStatus = await request.get("/v1/sys/seal-status");
   expect(apiStatus.status()).toBe(hardened ? 404 : 200);

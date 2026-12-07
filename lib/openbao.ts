@@ -155,10 +155,12 @@ export const openbao = {
     role: string | undefined,
     redirectUri: string,
     clientNonce: string,
+    namespace?: string,
   ) =>
     request<{ data: { auth_url: string } }>(`auth/${mount}/oidc/auth_url`, {
       method: "POST",
       body: { role, redirect_uri: redirectUri, client_nonce: clientNonce },
+      namespace,
     }),
 
   /** OIDC: exchange the callback code/state for a client token. */
@@ -167,17 +169,19 @@ export const openbao = {
     state: string,
     code: string,
     clientNonce: string,
+    namespace?: string,
   ) =>
     request<AuthResponse>(
       `auth/${mount}/oidc/callback?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}&client_nonce=${encodeURIComponent(clientNonce)}`,
+      { namespace },
     ),
 
   /** Renew the current token; returns the new lease duration. */
   renewSelf: (token: string) =>
     request<AuthResponse>("auth/token/renew-self", { method: "POST", token }),
 
-  publicMounts: () => request<{ data: { auth?: Record<string, { type: string; description?: string }> } }>(
-    "sys/internal/ui/mounts",
+  publicMounts: (namespace?: string) => request<{ data: { auth?: Record<string, { type: string; description?: string }> } }>(
+    "sys/internal/ui/mounts", { namespace },
   ),
 
   /** Unauthenticated: current seal status of the instance. */

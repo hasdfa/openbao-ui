@@ -1,7 +1,7 @@
 "use client";
 
 import { LogIn } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
@@ -67,6 +67,7 @@ export default function LoginPage() {
 
 async function startOidc(
   mount: string,
+  namespace: string,
   opts: { role?: string; hd?: string; email?: string } = {},
 ): Promise<{ authUrl?: string; error?: string }> {
   try {
@@ -75,6 +76,7 @@ async function startOidc(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mount: mount || undefined,
+        namespace,
         role: opts.role || undefined,
         hd: opts.hd || undefined,
         email: opts.email || undefined,
@@ -113,16 +115,19 @@ function LoginForm() {
   const showNs = nsOpened || !!cookieNs;
 
   // Login customization: discovered (unauth) methods + branding/default.
-  const [discovered, setDiscovered] = useState<DiscoveredMethod[]>([]);
   const [cfg, setCfg] = useState<UiConfig>({});
 
+  const { data: discovered } = useQuery({
+    queryKey: ["public-auth-methods", namespace.trim()],
+    queryFn: async ({ signal }): Promise<DiscoveredMethod[]> => {
+      const res = await fetch(`${API_BASE}/auth/methods`, {
+        headers: { "X-Vault-Namespace": namespace.trim() }, signal,
+      });
+      return res.ok ? (await res.json()).methods : [];
+    },
+  });
+
   useEffect(() => {
-    // sys/internal/ui/mounts is unauthenticated and returns only methods tuned
-    // with listing_visibility=unauth — exactly what belongs on the login page.
-    fetch(`${API_BASE}/auth/methods`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setDiscovered(d?.methods ?? []))
-      .catch(() => {});
     fetch(`${API_BASE}/ui-config`)
       .then((r) => (r.ok ? r.json() : { config: {} }))
       .then((d) => setCfg(d.config ?? {}))
@@ -132,7 +137,7 @@ function LoginForm() {
   // Only true OIDC (redirect-flow) methods become prominent buttons; the
   // default method (if any) is promoted to the front.
   const oidcMethods = useMemo(() => {
-    const list = discovered.filter((m) => m.type === "oidc");
+    const list = (discovered ?? []).filter((m) => m.type === "oidc");
     const def = cfg.defaultLoginMethod?.replace(/\/$/, "");
     return [...list].sort((a, b) => {
       const am = a.path.replace(/\/$/, "");
@@ -149,7 +154,7 @@ function LoginForm() {
     opts: { role?: string; hd?: string; email?: string } = {},
   ) {
     setLoading(true);
-    const { authUrl, error: startError } = await startOidc(mount, opts);
+    const { authUrl, error: startError } = await startOidc(mount, namespace.trim(), opts);
     if (startError || !authUrl) {
       setError(
         startError ??
@@ -284,29 +289,6 @@ function LoginForm() {
         </>
       ) : null}
 
-      {method !== "oidc" ? (
-        showNs ? (
-          <Field label="Namespace">
-            <Input
-              id="namespace"
-              placeholder="root"
-              value={namespace}
-              onChange={(e) => setNamespace(e.target.value)}
-              className="font-mono"
-              autoComplete="off"
-            />
-          </Field>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowNs(true)}
-            className="-mt-1 self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          >
-            Choose a namespace…
-          </button>
-        )
-      ) : null}
-
       <Button type="submit" disabled={loading}>
         {loading ? "Signing in…" : method === "oidc" ? "Continue with OIDC" : "Sign in"}
       </Button>
@@ -331,6 +313,33 @@ function LoginForm() {
           {hardened && <p className="text-sm text-muted-foreground">To initialize or unseal this instance, use the OpenBao operator CLI.</p>}
         </CardHeader>
         <CardContent>
+          <div className="mb-4">
+            {showNs ? (
+              <Field label="Namespace" htmlFor="namespace">
+                <Input
+                  id="namespace"
+                  placeholder="root"
+                  value={namespace}
+                  onChange={(e) => {
+                    setNamespace(e.target.value);
+                    setPendingOidc(null);
+                    setError(null);
+                  }}
+                  className="font-mono"
+                  autoComplete="off"
+                  disabled={loading}
+                />
+              </Field>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowNs(true)}
+                className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                Choose a namespace…
+              </button>
+            )}
+          </div>
           {error ? (
             <p
               key={error}

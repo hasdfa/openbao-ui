@@ -2,10 +2,15 @@ import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
 import { BASE_PATH } from "@/lib/base-path";
+import { loginNamespace, withLoginNamespace } from "@/lib/login-namespace";
 import { openbao } from "@/lib/openbao";
 import { safeAuthMount } from "@/lib/oidc-domains";
-import { cookieOptions, OIDC_NONCE, OIDC_MOUNT } from "@/lib/session-cookies";
+import { cookieOptions, oidcCookieName } from "@/lib/session-cookies";
 import { setToken } from "@/lib/session";
+
+function redirect(location: string) {
+  return new NextResponse(null, { status: 303, headers: { location, "cache-control": "no-store" } });
+}
 
 /**
  * GET /ui2/api/auth/oidc/callback?code=&state=
@@ -18,22 +23,20 @@ export async function GET(req: NextRequest) {
   const state = url.searchParams.get("state") ?? "";
 
   const store = await cookies();
-  const nonce = store.get(OIDC_NONCE)?.value;
-  const rawMount = store.get(OIDC_MOUNT)?.value;
+  const name = oidcCookieName(state);
+  const transaction = store.get(name)?.value;
+  if (transaction) store.set(name, "", { ...cookieOptions, maxAge: 0 });
+  const [nonce, rawMount, rawNamespace] = transaction?.split("|") ?? [];
   const mount = rawMount && safeAuthMount(rawMount);
-  for (const name of [OIDC_NONCE, OIDC_MOUNT]) {
-    store.set(name, "", { ...cookieOptions, maxAge: 0 });
+  const namespace = rawNamespace === undefined ? null : loginNamespace(rawNamespace);
+  if (!code || !state || !nonce || !mount || namespace === null) {
+    return redirect(`${BASE_PATH}/login?error=Invalid+OIDC+callback`);
   }
-  let location: string = BASE_PATH;
-  if (!code || !state || !nonce || !mount) {
-    location = `${BASE_PATH}/login?error=Invalid+OIDC+callback`;
-  } else {
-    try {
-      const res = await openbao.oidcCallback(mount, state, code, nonce);
-      await setToken(res.auth.client_token, res.auth.lease_duration);
-    } catch {
-      location = `${BASE_PATH}/login?error=OIDC+login+failed`;
-    }
+  try {
+    const res = await openbao.oidcCallback(mount, state, code, nonce, namespace);
+    await setToken(res.auth.client_token, res.auth.lease_duration);
+    return withLoginNamespace(redirect(BASE_PATH), namespace);
+  } catch {
+    return redirect(`${BASE_PATH}/login?error=OIDC+login+failed`);
   }
-  return new NextResponse(null, { status: 303, headers: { location, "cache-control": "no-store" } });
 }
