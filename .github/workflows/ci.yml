@@ -89,6 +89,7 @@ jobs:
         env:
           E2E_BASE_URL: http://localhost:3000
           E2E_TRANSPORT: compatibility
+          E2E_BOOTSTRAP_IMAGE: openbao-ui:ci
         run: pnpm e2e
 
       - name: Test hardened transport on the same image
