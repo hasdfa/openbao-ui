@@ -5,7 +5,7 @@ name: Publish image
 # it (tag parity): e.g. OpenBao 2.5.5 -> ghcr.io/<repo>:2.5.5, :2.5, :2, :latest
 # — the same tags OpenBao itself publishes — plus an immutable :sha-<commit>.
 # Those parity tags float to the newest UI build. A UI release (a `vX.Y.Z` git
-# tag) also gets an immutable :v2.5.5-X.Y.Z and a floating :v2.5-X.Y;
+# tag) also gets an immutable :X.Y.Z-openbao-2.5.5;
 # dispatch this workflow on the release tag to build it for other OpenBao lines.
 #
 # The OpenBao version comes from the repo's `.openbao-version` pin, or from the
@@ -135,8 +135,8 @@ jobs:
             latest="true"
           fi
           if [ "$latest" = "true" ] && [ "$older" = "false" ]; then tags="${tags},${img}:latest"; fi
-          # UI release: the immutable tag goes last, so a rerun that finds it
-          # published knows every other tag was pushed before it.
+          # UI release: <ui>-openbao-<version>, pushed last, so a rerun that finds
+          # it published knows every other tag was pushed before it.
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             ui_version="${GITHUB_REF_NAME#v}"
             if [[ ! "$ui_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -146,11 +146,11 @@ jobs:
             if [ "$ui_version" != "$pkg_version" ]; then
               echo "::error::Release tag $GITHUB_REF_NAME does not match package.json version $pkg_version"; exit 1
             fi
-            release_tag="${img}:v${version}-${ui_version}"
+            release_tag="${img}:${ui_version}-openbao-${version}"
             if docker manifest inspect "$release_tag" >/dev/null 2>&1; then
               echo "::error::${release_tag} is already published and must not be overwritten"; exit 1
             fi
-            tags="${tags},${img}:v${major}.${minor}-${ui_version%.*},${release_tag}"
+            tags="${tags},${release_tag}"
           fi
           {
             echo "version=${version}"
