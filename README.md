@@ -159,6 +159,9 @@ openssl rand -base64 32   # the value of BAO_SEAL_STATIC_KEY
 
 - The entrypoint adds a `seal "static"` block that reads the key from the
   environment. The key never reaches the disk.
+- On a fresh static-seal instance in compatibility mode, initialize from the
+  login page. Save the recovery key shares and initial root token before
+  continuing to sign in. The static key handles unsealing.
 - On an instance that already uses unseal keys, the first start with the
   variable enters seal migration. Send the unseal keys once with
   `"migrate": true` (`PUT /v1/sys/unseal`). They become recovery keys.

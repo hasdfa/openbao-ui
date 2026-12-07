@@ -17,6 +17,8 @@ import { Label } from "@/components/ui/label";
 
 type SealStatus = {
   initialized: boolean;
+  recovery_seal?: boolean;
+  migration?: boolean;
   sealed: boolean;
   t: number;
   n: number;
@@ -51,7 +53,24 @@ export function SealGate({ children }: { children: React.ReactNode }) {
   }
   // status === null means seal-status was unreachable; let the login form try.
   if (status && !status.initialized) {
-    return <Centered><InitWizard onDone={reload} /></Centered>;
+    return <Centered><InitWizard recovery={status.recovery_seal === true} onDone={reload} /></Centered>;
+  }
+  if (status?.sealed && status.recovery_seal) {
+    return (
+      <Centered>
+        <Card className="w-full max-w-sm">
+          <CardHeader>
+            <CardTitle>OpenBao is sealed</CardTitle>
+            <CardDescription>
+              {status.migration
+                ? "Complete the seal migration with the OpenBao operator CLI."
+                : "This instance uses auto-unseal. Wait for the seal provider, then check again."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent><Button onClick={reload}>Check status</Button></CardContent>
+        </Card>
+      </Centered>
+    );
   }
   if (status && status.sealed) {
     return <Centered><UnsealFlow status={status} onChange={reload} /></Centered>;
@@ -67,7 +86,7 @@ function Centered({ children }: { children: React.ReactNode }) {
   );
 }
 
-function InitWizard({ onDone }: { onDone: () => void }) {
+function InitWizard({ recovery, onDone }: { recovery: boolean; onDone: () => void }) {
   const [shares, setShares] = React.useState("5");
   const [threshold, setThreshold] = React.useState("3");
   const [error, setError] = React.useState<string | null>(null);
@@ -82,17 +101,17 @@ function InitWizard({ onDone }: { onDone: () => void }) {
       const res = await fetch("/v1/sys/init", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          secret_shares: Number(shares),
-          secret_threshold: Number(threshold),
-        }),
+        body: JSON.stringify(recovery
+          ? { recovery_shares: Number(shares), recovery_threshold: Number(threshold) }
+          : { secret_shares: Number(shares), secret_threshold: Number(threshold) }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.errors?.join(", ") ?? "Initialization failed");
         return;
       }
-      setResult({ keys: data.keys_base64 ?? data.keys, root_token: data.root_token });
+      const keys = recovery ? data.recovery_keys_base64 ?? data.recovery_keys : data.keys_base64 ?? data.keys;
+      setResult({ keys, root_token: data.root_token });
     } catch {
       setError("Could not reach OpenBao");
     } finally {
@@ -108,13 +127,13 @@ function InitWizard({ onDone }: { onDone: () => void }) {
             <ShieldAlert className="size-5 text-amber-500" /> Save your keys
           </CardTitle>
           <CardDescription>
-            These unseal keys and the root token are shown <strong>once</strong>.
+            These {recovery ? "recovery" : "unseal"} keys and the root token are shown <strong>once</strong>.
             Store them securely now — they cannot be recovered.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div>
-            <Label>Unseal keys ({result.keys.length})</Label>
+            <Label>{recovery ? "Recovery keys" : "Unseal keys"} ({result.keys.length})</Label>
             <ul className="mt-2 flex flex-col gap-1">
               {result.keys.map((k, i) => (
                 <li key={i} className="flex items-center gap-2 rounded-md border bg-muted/50 p-2">
@@ -131,7 +150,7 @@ function InitWizard({ onDone }: { onDone: () => void }) {
               <CopyButton value={result.root_token} />
             </div>
           </div>
-          <Button onClick={onDone}>I&apos;ve saved them — continue to unseal</Button>
+          <Button onClick={onDone}>I&apos;ve saved them — continue to {recovery ? "sign in" : "unseal"}</Button>
         </CardContent>
       </Card>
     );
@@ -142,15 +161,16 @@ function InitWizard({ onDone }: { onDone: () => void }) {
       <CardHeader>
         <CardTitle className="text-xl">Initialize OpenBao</CardTitle>
         <CardDescription>
-          This instance is new. Choose how the master key is split into unseal
-          key shares.
+          {recovery
+            ? "This instance uses auto-unseal. Choose the number of recovery shares and how many are needed for recovery operations."
+            : "This instance is new. Choose how the master key is split into unseal key shares."}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={init} className="flex flex-col gap-4">
           <div className="flex gap-3">
             <div className="flex flex-1 flex-col gap-2">
-              <Label htmlFor="shares">Key shares</Label>
+              <Label htmlFor="shares">{recovery ? "Recovery shares" : "Key shares"}</Label>
               <Input id="shares" value={shares} onChange={(e) => setShares(e.target.value)} />
             </div>
             <div className="flex flex-1 flex-col gap-2">
