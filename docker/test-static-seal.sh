@@ -8,8 +8,6 @@ set -euo pipefail
 
 IMAGE="${1:?usage: $0 <image>}"
 NAME="bao-static-seal-test-$$"
-PORT="${PORT:-38201}"
-A="http://127.0.0.1:${PORT}/v1"
 
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; docker volume rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -17,12 +15,16 @@ trap cleanup EXIT
 json() { python3 -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 status() { curl -sf "$A/sys/seal-status" | json "d['$1']"; }
 fail() { echo "$1" >&2; docker logs "$NAME" 2>&1 | tail -30 >&2; exit 1; }
-wait_up() { for _ in $(seq 90); do curl -sf -o /dev/null "$A/sys/seal-status" && return 0; sleep 1; done; fail "OpenBao never came up"; }
+wait_up() {
+  A="http://$(docker port "$NAME" 3000/tcp)/v1"
+  for _ in $(seq 90); do curl -sf -o /dev/null "$A/sys/seal-status" && return 0; sleep 1; done
+  fail "OpenBao never came up"
+}
 wait_unsealed() { for _ in $(seq 30); do [ "$(status sealed 2>/dev/null)" = False ] && return 0; sleep 1; done; fail "$1"; }
 start() {
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   docker run -d --init --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=256 \
-    --name "$NAME" -p "127.0.0.1:${PORT}:3000" -v "$NAME:/bao/file" "$@" "$IMAGE" >/dev/null
+    --name "$NAME" -p "127.0.0.1:${PORT:-}:3000" -v "$NAME:/bao/file" "$@" "$IMAGE" >/dev/null
   wait_up
 }
 
@@ -51,6 +53,7 @@ echo "ok: migrated to the static seal"
 
 for boot in 1 2; do
   docker restart -t 20 "$NAME" >/dev/null
+  wait_up
   wait_unsealed "restart $boot did not unseal by itself"
   for _ in $(seq 30); do curl -sf -o /dev/null -H "$H" "$A/sys/leader" && break; sleep 1; done
   got="$(curl -sf -H "$H" "$A/production/data/app/config" | json 'd["data"]["data"]["KEY"]')"
