@@ -47,17 +47,27 @@ if ! git diff --quiet; then
   git push origin "HEAD:refs/heads/$branch"
 fi
 
+verified=$(git rev-parse HEAD)
+verify_remote() {
+  local ref
+  ref=$(git ls-remote --exit-code origin "refs/heads/$branch")
+  [[ "${ref%%$'\t'*}" == "$verified" ]] || fail "$branch moved after verification; retry the sync"
+}
 existing=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f "base=$DEFAULT_BRANCH" \
-  -f "head=${GITHUB_REPOSITORY%/*}:$branch" --jq '.[0].html_url // empty')
+  -f "head=${GITHUB_REPOSITORY%/*}:$branch" --jq '.[] | [.head.sha, .html_url] | @tsv')
 if [[ -n "$existing" ]]; then
-  echo "Pin PR is open: $existing"
+  [[ "${existing%%$'\t'*}" == "$verified" ]] || fail "The pin PR head changed; retry the sync"
+  verify_remote
+  echo "Pin PR is open at $verified: ${existing#*$'\t'}"
 elif result=$(gh pr create --base "$DEFAULT_BRANCH" --head "$branch" --title "chore: bump OpenBao to $VERSION" \
     --body "Records the upstream image \`$IMAGE\` tested and published for OpenBao $VERSION." 2>&1); then
-  echo "$result"
+  verify_remote
+  echo "$result ($verified)"
 elif [[ "$result" == *"GitHub Actions is not permitted to create or approve pull requests"* ]]; then
+  verify_remote
   compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$branch?expand=1"
   echo "::warning::The image is published. A maintainer must open the pin PR: $compare"
-  printf 'OpenBao %s was published. [Open the pin PR](%s) to update the default branch.\n' "$VERSION" "$compare" >> "$GITHUB_STEP_SUMMARY"
+  printf 'OpenBao %s was published. [Open the pin PR](%s) for verified commit `%s`.\n' "$VERSION" "$compare" "$verified" >> "$GITHUB_STEP_SUMMARY"
 else
   fail "$result"
 fi

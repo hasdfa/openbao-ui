@@ -76,7 +76,7 @@ jobs:
             fi
             sleep 1
           done
-          if [ -z "$ok" ]; then echo "::error::app not ready"; docker logs openbao-ui; exit 1; fi
+          if [ -z "$ok" ]; then echo "::error::app not ready"; exit 1; fi
           logs="$(docker logs openbao-ui 2>&1)"
           if [[ "$logs" == *"$E2E_TOKEN"* || "$logs" == *"Unseal Key:"* ]]; then
             echo "::error::OpenBao dev credentials appeared in container logs"
@@ -98,9 +98,9 @@ jobs:
       - name: Auto-unseal with a static key
         run: docker/test-static-seal.sh openbao-ui:ci
 
-      - name: Container logs on failure
+      - name: Container status on failure
         if: failure()
-        run: docker logs openbao-ui || true
+        run: docker inspect --format 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' openbao-ui || true
 
       - name: Upload test artifacts on failure
         if: failure()

@@ -232,9 +232,9 @@ jobs:
             docker push "$tag"
           done
 
-      - name: Container logs on failure
+      - name: Container status on failure
         if: failure()
-        run: docker logs openbao-ui || true
+        run: docker inspect --format 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' openbao-ui || true
 
       - name: Upload test artifacts on failure
         if: failure()
