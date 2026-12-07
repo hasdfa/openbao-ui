@@ -125,29 +125,13 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
       - name: Open pin-bump PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.discover.outputs.version }}
           IMAGE: ${{ needs.discover.outputs.image }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          set -euo pipefail
-          branch="chore/openbao-${VERSION}"
-          # Skip if an identical bump branch/PR already exists.
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-            echo "Branch $branch already exists — skipping."; exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
-          printf '%s\n' "$VERSION" > .openbao-version
-          printf '%s\n' "$IMAGE" > .openbao-image
-          sed -i "s|^ARG OPENBAO_IMAGE=.*|ARG OPENBAO_IMAGE=quay.io/openbao/openbao:\${OPENBAO_VERSION:-${VERSION}@${IMAGE##*@}}|" Dockerfile docker/Dockerfile.runtime
-          git commit -am "chore: bump OpenBao to ${VERSION}"
-          git push -u origin "$branch"
-          gh pr create \
-            --base "$DEFAULT_BRANCH" \
-            --head "$branch" \
-            --title "chore: bump OpenBao to ${VERSION}" \
-            --body "Automated by \`sync-openbao\`. A matching \`openbao-ui:${VERSION}\` image (tag parity, OpenBao ${VERSION} embedded) has been published to GHCR. This updates the committed version and image pins and the Dockerfile fallbacks so local builds and the next \`main\` build use the same upstream image."
+        run: bash .github/scripts/open-pin-pr.sh

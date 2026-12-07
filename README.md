@@ -219,11 +219,11 @@ it**, so picking a tag picks the OpenBao inside:
   upstream digest, or also supply `openbao_image` as an explicit digest
   reference. Publish checks the candidate's embedded version before tagging
   and pushing the tested image.
-- **Auto-release:** `.github/workflows/sync-openbao.yml` runs weekly — when
-  OpenBao cuts a new release it publishes a matching `openbao-ui:<version>`
-  image and opens a PR bumping the pin. So **every new OpenBao release gets a
-  matching UI image automatically.** `publish.yml` also ships on every push to
-  `main` (re-publishing `:latest` + the current version tags).
+- Weekly sync publishes a tested `openbao-ui:<version>` image and opens a PR
+  for its upstream pin. If repository settings restrict Actions from opening
+  PRs, the run summary links to the prepared branch so a maintainer can open
+  the PR. A retry verifies and reuses the branch. Pushes to `main` also
+  publish `:latest` and the current version tags.
 
 ## coss ui
 
