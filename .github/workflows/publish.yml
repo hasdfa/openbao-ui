@@ -212,7 +212,9 @@ jobs:
           cp -r public ci-ctx/app/public
           cp docker/entrypoint.sh docker/docker-entrypoint.sh docker/openbao.hcl ci-ctx/
 
+      # Combined-image steps skip when a rerun only finishes the UI-only image.
       - name: Build candidate image
+        if: steps.meta.outputs.tags != ''
         id: candidate
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
@@ -233,6 +235,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Verify the candidate's OpenBao version
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
           EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
@@ -246,6 +249,7 @@ jobs:
           fi
 
       - name: Start candidate image
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
         run: |
@@ -262,6 +266,7 @@ jobs:
 
       - run: pnpm exec playwright install --with-deps chromium
       - name: Test candidate against embedded OpenBao
+        if: steps.meta.outputs.tags != ''
         env:
           E2E_BASE_URL: http://localhost:3000
           E2E_TOKEN: root
@@ -270,16 +275,19 @@ jobs:
         run: pnpm e2e
 
       - name: Test hardened transport on the same image
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
         run: docker/test-hardened-transport.sh "$CANDIDATE_IMAGE"
 
       - name: Test storage migration from `file`
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
         run: docker/test-storage-migration.sh "$CANDIDATE_IMAGE"
 
       - name: Test auto-unseal with a static key
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
         run: docker/test-static-seal.sh "$CANDIDATE_IMAGE"

@@ -12,10 +12,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The shell's ${OPENBAO_ADDR:?} guard exits 2; anything else (0, a timeout) fails.
 status=0
-out="$(timeout 30 docker run --name "$id-guard" "$image" 2>&1)" || status=$?
-if [ "$status" -eq 0 ] || [ "$status" -eq 124 ]; then
-  echo "::error::The UI-only image kept running without OPENBAO_ADDR"; exit 1
+out="$(timeout --kill-after=5 30 docker run --name "$id-guard" "$image" 2>&1)" || status=$?
+if [ "$status" -ne 2 ]; then
+  echo "::error::Expected the OPENBAO_ADDR guard to exit 2 without OPENBAO_ADDR, got $status"; exit 1
 fi
 if [[ "$out" != *"set OPENBAO_ADDR"* ]]; then
   echo "::error::Expected the OPENBAO_ADDR guard to stop the container, got: $out"; exit 1
