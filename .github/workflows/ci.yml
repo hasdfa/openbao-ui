@@ -103,6 +103,11 @@ jobs:
       - name: Auto-unseal with a static key
         run: docker/test-static-seal.sh openbao-ui:ci
 
+      - name: UI-only image against a separate OpenBao
+        run: |
+          docker build -f docker/Dockerfile.runtime --target ui -t openbao-ui:ci-ui ci-ctx
+          docker/test-ui-only.sh openbao-ui:ci-ui "$(cat .openbao-image)"
+
       - name: Container status on failure
         if: failure()
         run: docker inspect --format 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' openbao-ui || true

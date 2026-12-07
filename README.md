@@ -256,14 +256,22 @@ with OpenBao and your identity provider.
 
 ### Versioning & releases (tag parity with OpenBao)
 
-The published image embeds a specific OpenBao version and is **tagged to match
-it**, so picking a tag picks the OpenBao inside:
+The published image embeds a specific OpenBao version. Its tags name that
+version, and UI releases add the UI version:
 
-| Our image (`ghcr.io/hasdfa/openbao-ui`) | Embedded OpenBao |
-| --- | --- |
-| `:2.7.3`, `:2.7`, `:2` | `quay.io/openbao/openbao:2.7.3` |
-| `:latest` | newest released OpenBao |
-| `:sha-<commit>` | immutable, per-commit |
+| Our image (`ghcr.io/hasdfa/openbao-ui`) | Embedded OpenBao | UI | Moves? |
+| --- | --- | --- | --- |
+| `:0.2.0-openbao-2.7.3` | `2.7.3` | release `v0.2.0` | never |
+| `:2.7.3`, `:2.7`, `:2` | `2.7.3` | last `main` build that published it | yes |
+| `:latest` | from the last `main` build that published it | that build | yes |
+| `:sha-<commit>` | the commit's pin | that commit | on a rebuild |
+
+Pin a `<ui>-openbao-<version>` tag (or a digest) in production. The OpenBao-only
+tags follow `main`, so a UI change can land under a tag you already deployed.
+Between a sync publishing a new OpenBao and its pin PR merging, a push to `main`
+moves `:latest` and any rolling tag both versions share back to the pin.
+`:sha-<commit>` names the source commit; a rerun rebuilds it, so pin a digest
+for the exact artifact.
 
 - **`.openbao-version`** records the release version and **`.openbao-image`**
   records its upstream digest. Both Dockerfiles default to that digest.
@@ -278,7 +286,45 @@ it**, so picking a tag picks the OpenBao inside:
   for its upstream pin. If repository settings restrict Actions from opening
   PRs, the run summary links to the prepared branch so a maintainer can open
   the PR. A retry verifies and reuses the branch. Pushes to `main` also
-  publish `:latest` and the current version tags.
+  publish `:latest` and the current version tags. A manual sync must run from
+  the default branch.
+- A UI release starts from a `vX.Y.Z` git tag that matches `package.json`.
+  It publishes only `:X.Y.Z-openbao-<pin>` and the UI-only `:X.Y.Z`. A rerun
+  skips a tag that already exists from the same commit, so it can finish a
+  partial release. It fails if every requested tag exists, an existing tag
+  comes from another commit, or a registry lookup fails. To build the same
+  release for another OpenBao version, dispatch **Publish image** on the release tag with
+  `openbao_version`. A non-release build older than the pin publishes only its
+  exact `:<version>` tag. Off the default branch, only a build of the pin
+  publishes, and only as `:sha-<commit>`.
+- GHCR creates a new package as private. After the first push of
+  `openbao-ui-standalone`, make it public in the package settings and check
+  that an anonymous `docker pull` works.
+
+## UI only, with an existing OpenBao
+
+`ghcr.io/hasdfa/openbao-ui-standalone` runs only the UI and contains no OpenBao
+binary. Point `OPENBAO_ADDR` at your OpenBao API. The container exits if it is
+unset.
+
+```bash
+docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 \
+  -e OPENBAO_ADDR=https://openbao.internal:8200 \
+  -v openbao-ui-data:/data \
+  ghcr.io/hasdfa/openbao-ui-standalone:<version>
+```
+
+- The UI keeps its own settings (labels, roles, branding) in `/data/ui.db`.
+  Mount a volume there. OpenBao's data stays on your server.
+- Tags: `:X.Y.Z` for a UI release (never overwritten), `:latest` from `main`,
+  and `:sha-<commit>` for any non-release build of the pinned OpenBao.
+- For a private CA, mount the CA bundle and set `NODE_EXTRA_CA_CERTS` to its path.
+- Compatibility and hardened transport work as described above. In compatibility mode
+  the UI proxies `/v1` and `/ui` to `OPENBAO_ADDR`.
+- The audit-log viewer reads a local file. Mount the file written by your
+  `file` audit device and set `AUDIT_LOG_PATH` to its path, or the page reports
+  no audit log.
+- To build it locally: `docker build --target ui -t openbao-ui-standalone .`
 
 ## coss ui
 

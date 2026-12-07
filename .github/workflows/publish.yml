@@ -3,7 +3,11 @@ name: Publish image
 # Builds the single OpenBao + UI image and publishes it to GitHub Packages
 # (ghcr.io). The image embeds a specific OpenBao version and is tagged to match
 # it (tag parity): e.g. OpenBao 2.5.5 -> ghcr.io/<repo>:2.5.5, :2.5, :2, :latest
-# — the same tags OpenBao itself publishes — plus an immutable :sha-<commit>.
+# — the same tags OpenBao itself publishes — plus a per-commit :sha-<commit>.
+# Those parity tags float with the default branch and sync. A UI release (a
+# `vX.Y.Z` git tag) publishes only an immutable :X.Y.Z-openbao-2.5.5; dispatch
+# this workflow on the release tag to build it for other OpenBao versions.
+# Builds of the pin also publish the UI-only image (ghcr.io/<repo>-standalone).
 #
 # The OpenBao version comes from the repo's `.openbao-version` pin, or from the
 # `openbao_version` input when this workflow is called/dispatched for a specific
@@ -29,7 +33,7 @@ on:
         required: false
         default: ""
       make_latest:
-        description: "Also move the :latest tag to this build"
+        description: "Also move :latest (default branch only, OpenBao at least the pin)"
         type: boolean
         required: false
         default: true
@@ -64,6 +68,12 @@ jobs:
     permissions:
       contents: read
       packages: write # required to push to GHCR
+    # Runs for the same release tag queue (all of them, not just the newest), so
+    # two can't both pass the guard.
+    concurrency:
+      group: publish-${{ github.ref_type == 'tag' && github.ref || github.run_id }}
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -85,6 +95,9 @@ jobs:
           TARGET_OPENBAO_IMAGE: ${{ inputs.openbao_image }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MAKE_LATEST: ${{ inputs.make_latest }}
+          # Read-only registry lookups for the release guard; no docker login yet.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
           pin_version="$(cat .openbao-version)"
@@ -107,30 +120,80 @@ jobs:
           fi
           major="${version%%.*}"; minor="${version#*.}"; minor="${minor%%.*}"
           img="${REGISTRY}/${IMAGE_NAME}"
-          # tag parity with OpenBao: full, major.minor, major
-          tags="${img}:${version},${img}:${major}.${minor},${img}:${major}"
-          # Immutable provenance tag: only for a build of the commit's own pin. A
-          # sync build (openbao_version input) of the same commit must not
-          # re-point it at a different OpenBao; that silently swapped a
-          # deployed tag for an incompatible build once.
+          newest="$(printf '%s\n%s\n' "$version" "$pin_version" | sort -V | tail -1)"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            # UI release: only the exact <ui>-openbao-<version> pair. Rolling tags
+            # follow the default branch and sync, so a backfill can't move them.
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Release tag '$GITHUB_REF_NAME' must be vMAJOR.MINOR.PATCH"; exit 1
+            fi
+            ui_version="${GITHUB_REF_NAME#v}"
+            pkg_version="$(node -p 'require("./package.json").version')"
+            if [ "$ui_version" != "$pkg_version" ]; then
+              echo "::error::Release tag $GITHUB_REF_NAME does not match package.json version $pkg_version"; exit 1
+            fi
+            tags="${img}:${ui_version}-openbao-${version}"
+            # Each package's release tag is checked on its own, so a rerun after
+            # a partial push publishes only what is missing and overwrites nothing.
+            state="$(.github/scripts/ghcr-tag-state.sh "$tags" "$GITHUB_SHA")"
+            if [ "$state" != "missing" ]; then
+              echo "::notice::${tags} is already published; skipping it"; tags=""
+            fi
+          else
+            # Rolling tags come only from the default branch (its pushes and sync):
+            # parity with OpenBao (full, major.minor, major) and latest. A build
+            # older than the pin gets only its exact tag, so nothing moves backward.
+            tags=""
+            if [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+              tags="${img}:${version}"
+              if [ "$newest" = "$version" ]; then
+                tags="${tags},${img}:${major}.${minor},${img}:${major}"
+                if [ "$GITHUB_EVENT_NAME" = "push" ] || [ "$MAKE_LATEST" = "true" ]; then
+                  tags="${tags},${img}:latest"
+                fi
+              fi
+            fi
+            # Provenance tag: only for a build of the commit's own pin. A sync
+            # build (openbao_version input) of the same commit must not re-point
+            # it at a different OpenBao; that silently swapped a deployed tag for
+            # an incompatible build once.
+            if [ "$version" = "$pin_version" ] && [ "$image" = "$pin_image" ]; then
+              tags="${tags:+${tags},}${img}:sha-${GITHUB_SHA:0:12}"
+            fi
+            if [ -z "$tags" ]; then
+              echo "::error::Nothing to publish: off the default branch only a build of the pin publishes (as :sha-<commit>)"; exit 1
+            fi
+          fi
+          # The UI-only image embeds no OpenBao, so only builds of the commit's
+          # own pin publish it: :X.Y.Z for a release, else :sha-<commit>, plus
+          # :latest from the default branch.
+          ui_tags=""
           if [ "$version" = "$pin_version" ] && [ "$image" = "$pin_image" ]; then
-            tags="${tags},${img}:sha-$(echo "${GITHUB_SHA}" | cut -c1-12)"
+            ui_img="${img}-standalone"
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              ui_tags="${ui_img}:${ui_version}"
+              state="$(.github/scripts/ghcr-tag-state.sh "$ui_tags" "$GITHUB_SHA")"
+              if [ "$state" != "missing" ]; then
+                echo "::notice::${ui_tags} is already published; skipping it"; ui_tags=""
+              fi
+            else
+              ui_tags="${ui_img}:sha-${GITHUB_SHA:0:12}"
+              if [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ] && { [ "$GITHUB_EVENT_NAME" = "push" ] || [ "$MAKE_LATEST" = "true" ]; }; then
+                ui_tags="${ui_tags},${ui_img}:latest"
+              fi
+            fi
           fi
-          # latest: on a push to the default branch, or when a caller asks for it
-          latest="false"
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
-            latest="true"
+          if [ -z "$tags" ] && [ -z "$ui_tags" ]; then
+            echo "::error::This release is already published and must not be overwritten"; exit 1
           fi
-          if [ "$MAKE_LATEST" = "true" ] && [ "$GITHUB_EVENT_NAME" != "push" ]; then
-            latest="true"
-          fi
-          if [ "$latest" = "true" ]; then tags="${tags},${img}:latest"; fi
           {
             echo "version=${version}"
             echo "image=${image}"
             echo "tags=${tags}"
+            echo "ui_tags=${ui_tags}"
           } >> "$GITHUB_OUTPUT"
           echo "Publishing OpenBao ${version} as:"; printf '  %s\n' ${tags//,/ }
+          echo "Publishing the UI-only image as:"; printf '  %s\n' ${ui_tags//,/ }
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
@@ -149,7 +212,9 @@ jobs:
           cp -r public ci-ctx/app/public
           cp docker/entrypoint.sh docker/docker-entrypoint.sh docker/openbao.hcl ci-ctx/
 
+      # Combined-image steps skip when a rerun only finishes the UI-only image.
       - name: Build candidate image
+        if: steps.meta.outputs.tags != ''
         id: candidate
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
@@ -170,6 +235,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Verify the candidate's OpenBao version
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
           EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
@@ -183,6 +249,7 @@ jobs:
           fi
 
       - name: Start candidate image
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
         run: |
@@ -199,6 +266,7 @@ jobs:
 
       - run: pnpm exec playwright install --with-deps chromium
       - name: Test candidate against embedded OpenBao
+        if: steps.meta.outputs.tags != ''
         env:
           E2E_BASE_URL: http://localhost:3000
           E2E_TOKEN: root
@@ -207,19 +275,47 @@ jobs:
         run: pnpm e2e
 
       - name: Test hardened transport on the same image
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
         run: docker/test-hardened-transport.sh "$CANDIDATE_IMAGE"
 
       - name: Test storage migration from `file`
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
         run: docker/test-storage-migration.sh "$CANDIDATE_IMAGE"
 
       - name: Test auto-unseal with a static key
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
         run: docker/test-static-seal.sh "$CANDIDATE_IMAGE"
+
+      - name: Build UI-only candidate image
+        id: ui_candidate
+        if: steps.meta.outputs.ui_tags != ''
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        with:
+          context: ci-ctx
+          file: docker/Dockerfile.runtime
+          target: ui
+          load: true
+          push: false
+          tags: openbao-ui-standalone:candidate
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Test the UI-only image against a separate OpenBao
+        if: steps.meta.outputs.ui_tags != ''
+        env:
+          UI_CANDIDATE_IMAGE: ${{ steps.ui_candidate.outputs.imageid }}
+          OPENBAO_IMAGE: ${{ steps.meta.outputs.image }}
+        run: docker/test-ui-only.sh "$UI_CANDIDATE_IMAGE" "$OPENBAO_IMAGE"
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@abd2ef45e78c5afb21d64d4ca52ee8550d9572c7 # v4
@@ -229,6 +325,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push the tested image
+        if: steps.meta.outputs.tags != ''
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
           IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
@@ -236,6 +333,18 @@ jobs:
           IFS=',' read -ra tags <<< "$IMAGE_TAGS"
           for tag in "${tags[@]}"; do
             docker tag "$CANDIDATE_IMAGE" "$tag"
+            docker push "$tag"
+          done
+
+      - name: Push the tested UI-only image
+        if: steps.meta.outputs.ui_tags != ''
+        env:
+          UI_CANDIDATE_IMAGE: ${{ steps.ui_candidate.outputs.imageid }}
+          UI_IMAGE_TAGS: ${{ steps.meta.outputs.ui_tags }}
+        run: |
+          IFS=',' read -ra tags <<< "$UI_IMAGE_TAGS"
+          for tag in "${tags[@]}"; do
+            docker tag "$UI_CANDIDATE_IMAGE" "$tag"
             docker push "$tag"
           done
 
