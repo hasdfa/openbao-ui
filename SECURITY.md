@@ -44,7 +44,10 @@ Set globally (`next.config.ts`): `X-Frame-Options: DENY` +
   allow-list this app's callback URL.
 
 ## Deployment notes
-- Run behind TLS. In the single image OpenBao listens only on loopback; the
-  Next.js server is the sole exposed port.
-- Dev mode (`BAO_DEV=1`) uses a fixed root token and in-memory storage — never
-  use it in production.
+- Run behind TLS. The combined image defaults to persistent Raft storage.
+  OpenBao listens only on container loopback and Compose binds Next.js to host
+  loopback.
+- Dev mode (`BAO_DEV=1`) requires an explicit development-only root token and
+  uses in-memory storage. Keep it on loopback.
+- See the [deployment security guide](docs/deployment-security.md) for
+  reverse-proxy and storage configuration.
