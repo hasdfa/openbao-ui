@@ -72,7 +72,7 @@ test("renew and logout preserve a pasted renewable token", async ({ page }) => {
   expect(statuses).toEqual([200, 200, 200, 200, 401, 200]);
 });
 
-test("namespaced sign-in opens the user's workspace and revokes its issued token on logout", async ({ page }) => {
+test("namespaced sign-in opens the user's workspace and preserves its minted child on logout", async ({ page }) => {
   await page.goto("/ui2/login");
   const namespace = `test-${Date.now()}`;
   const result = await page.evaluate(async ({ namespace, token }) => {
@@ -87,7 +87,10 @@ test("namespaced sign-in opens the user's workspace and revokes its issued token
     check(await post("bao/sys/namespaces/" + namespace, {}));
     try {
       check(await post("bao/sys/auth/staff", { type: "userpass" }, namespace));
-      check(await post("bao/auth/staff/users/example", { password: "fixture-password" }, namespace));
+      check(await post("bao/sys/policies/acl/issuer", {
+        policy: 'path "auth/token/create" { capabilities = ["update"] }',
+      }, namespace));
+      check(await post("bao/auth/staff/users/example", { password: "fixture-password", token_policies: "issuer" }, namespace));
       check(await post("auth/login", { method: "userpass", namespace, mount: "staff", username: "example", password: "fixture-password" }));
       const workspace = document.cookie.split("; ").find(c => c.startsWith("bao_ns="));
       check(await fetch("/ui2/api/auth/session"));
@@ -95,14 +98,21 @@ test("namespaced sign-in opens the user's workspace and revokes its issued token
       const lookup = await fetch("/ui2/api/bao/auth/token/lookup-self", { headers: { "x-vault-namespace": namespace } });
       check(lookup);
       const { data: { accessor } } = await lookup.json();
+      const issued = await post("bao/auth/token/create", { policies: ["default"], ttl: "2m" }, namespace);
+      check(issued);
+      const child: string = (await issued.json()).auth.client_token;
       check(await post("auth/logout", {}));
+      const loggedOut = (await fetch("/ui2/api/auth/session")).status;
+      check(await post("auth/login", { method: "token", token: child, namespace }));
+      check(await post("bao/auth/token/revoke-self", {}, namespace));
       check(await rootLogin());
-      return { workspace, lookupAfterLogout: (await post("bao/auth/token/lookup-accessor", { accessor }, namespace)).status };
+      return { workspace, loggedOut, lookupAfterLogout: (await post("bao/auth/token/lookup-accessor", { accessor }, namespace)).status };
     } finally {
       check(await rootLogin());
       check(await fetch("/ui2/api/bao/sys/namespaces/" + namespace, { method: "DELETE" }));
     }
   }, { namespace, token });
   expect(result.workspace).toBe("bao_ns=" + namespace);
-  expect(result.lookupAfterLogout).toBe(400);
+  expect(result.loggedOut).toBe(401);
+  expect(result.lookupAfterLogout).toBe(200);
 });

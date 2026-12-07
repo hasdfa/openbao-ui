@@ -82,6 +82,8 @@ Interactive pages use **TanStack Query** against an **authenticated BFF proxy**
 `X-Vault-Namespace` header server-side, so the token is never exposed to client
 JS while the UI still gets live, cacheable reads/writes.
 
+Signing out clears the browser session. Tokens and their children keep their OpenBao lifetimes. To invalidate a token tree, explicitly revoke it in OpenBao.
+
 ## Single image (UI + OpenBao)
 
 The image starts OpenBao in persistent single-node Raft mode. With the default
@@ -188,7 +190,15 @@ server:
         targetPort: 3000
 ```
 
-The UI reaches OpenBao at `http://127.0.0.1:8200`. If the chart's listener uses
+The UI reaches OpenBao at `http://127.0.0.1:8200`. For HA, local standbys
+must be able to forward requests internally to the active node over the cluster
+listener. Alternatively, set `OPENBAO_ADDR` to an active-only API Service
+(for example `https://openbao-active:8200` when the Helm release has registered
+the active pod through OpenBao Kubernetes service registration and the certificate
+covers that name). Verify its endpoints
+follow leadership during failover and its certificate chain is trusted by Node.
+An HTTP standby redirect on a BFF call produces a 502 and an operator hint in
+the UI process log. The BFF never replays credentials at a redirect destination. If the chart's listener uses
 TLS, set `OPENBAO_ADDR` in `server.extraEnvironmentVars` to match. The UI keeps
 its database at `/openbao/data/ui.db` on the chart's data volume (override with
 `UI_DB_PATH`). For the audit-log viewer, point `AUDIT_LOG_PATH` at the file of
@@ -234,8 +244,11 @@ Set `OPENBAO_UI_PUBLIC_URL=https://bao.example.com` when TLS terminates at a
 proxy or the proxy rewrites Host. This pins the origin for OIDC and CSRF checks
 and supplies the callback origin to the Google/OIDC setup wizard. Production
 uses HTTPS (HTTP is accepted for loopback fixtures). Without an override,
-compatibility mode uses the request scheme and Host. The app ignores
-X-Forwarded-Host. Register the resulting `/ui2/api/auth/oidc/callback` URL
+compatibility mode accepts a single validated `X-Forwarded-Host` and
+`X-Forwarded-Proto`, falling back to Host and the request scheme. The proxy
+must allow-list public hosts, overwrite both forwarded headers and prevent
+direct access to the UI listener. Browser writes must match the complete public
+origin, including any non-default port. Register the resulting `/ui2/api/auth/oidc/callback` URL
 with OpenBao and your identity provider.
 
 ### Versioning & releases (tag parity with OpenBao)

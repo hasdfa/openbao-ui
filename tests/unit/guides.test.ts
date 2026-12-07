@@ -47,3 +47,22 @@ describe("buildSnippets", () => {
     expect(out.curl).not.toContain("//v1");
   });
 });
+
+it("sets the namespace before both AppRole login and secret reads", () => {
+  const snippets = buildSnippets({ addr: "https://api.example", mount: "secret", path: "app/config", auth: "approle", namespace: "org/team" });
+  const code = Object.fromEntries(snippets.map(s => [s.id, s.code]));
+  expect(code.cli).toMatch(/export BAO_NAMESPACE="org\/team"[\s\S]*auth\/approle\/login[\s\S]*bao kv get/);
+  expect(code.curl.match(/-H "X-Vault-Namespace: \$BAO_NAMESPACE"/g)).toHaveLength(2);
+  expect(code.node.match(/"X-Vault-Namespace": "org\/team"/g)).toHaveLength(2);
+  expect(code.go).toContain('client.SetNamespace("org/team")');
+  expect(code.python).toContain('namespace="org/team"');
+  expect(code.agent).toContain('namespace = "org/team"');
+});
+
+it("quotes shell substitutions and encodes URL path components", () => {
+  const snippets = buildSnippets({ addr: "https://api.example", mount: "secret", path: "app/a b?field", auth: "token", namespace: "org/$team" });
+  const code = Object.fromEntries(snippets.map(s => [s.id, s.code]));
+  expect(code.cli).toContain('export BAO_NAMESPACE="org/\\$team"');
+  expect(code.cli).toContain("bao kv get -mount=secret 'app/a b?field'");
+  expect(code.curl).toContain("/v1/secret/data/app/a%20b%3Ffield");
+});

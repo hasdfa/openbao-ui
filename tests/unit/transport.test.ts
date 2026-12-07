@@ -43,6 +43,20 @@ describe("public origin", () => {
     }))).toBe(false);
   });
 
+  it("uses validated forwarded host and scheme in compatibility mode", () => {
+    vi.stubEnv("OPENBAO_UI_PUBLIC_URL", "");
+    vi.stubEnv("OPENBAO_UI_TRANSPORT", "compatibility");
+    const headers = { host: "internal:3000", "x-forwarded-host": "ui.example:8443", "x-forwarded-proto": "https" };
+    const request = (extra = {}) => new Request("http://internal", { headers: { ...headers, ...extra } });
+    expect(oidcOrigin(request())).toBe("https://ui.example:8443");
+    expect(isCrossSiteRequest(request({ origin: "https://ui.example:8443" }))).toBe(false);
+    expect(isCrossSiteRequest(request({ origin: "http://ui.example:8443" }))).toBe(true);
+    for (const host of ["evil@ui.example", "ui.example/path", "a, b"]) {
+      expect(() => oidcOrigin(request({ "x-forwarded-host": host }))).toThrow();
+    }
+    expect(() => oidcOrigin(request({ "x-forwarded-proto": "http, https" }))).toThrow();
+  });
+
   it("requires the configured origin for hardened OIDC", () => {
     vi.stubEnv("OPENBAO_UI_TRANSPORT", "hardened");
     vi.stubEnv("OPENBAO_UI_PUBLIC_URL", "");

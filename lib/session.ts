@@ -1,30 +1,22 @@
 import { cookies } from "next/headers";
 
-import { COOKIE_NAME, ISSUED_COOKIE_NAME, cookieOptions } from "@/lib/session-cookies";
+import { COOKIE_NAME, LEGACY_ISSUED_COOKIE, cookieOptions } from "@/lib/session-cookies";
 
 // Expire the former default on sign-in or logout, without trusting it as a credential.
 const previousName = process.env.BAO_COOKIE_NAME ?? "bao_token";
-const sessionNames = new Set([COOKIE_NAME, ISSUED_COOKIE_NAME, previousName]);
-
-export async function getSessionToken() {
-  const store = await cookies();
-  const issued = store.get(ISSUED_COOKIE_NAME)?.value;
-  if (issued) return { token: issued, issued: true };
-  const token = store.get(COOKIE_NAME)?.value;
-  if (token) return { token, issued: false };
-}
+const sessionNames = new Set([COOKIE_NAME, LEGACY_ISSUED_COOKIE, previousName]);
 
 export async function getToken() {
-  return (await getSessionToken())?.token;
+  const store = await cookies();
+  return store.get(LEGACY_ISSUED_COOKIE)?.value || store.get(COOKIE_NAME)?.value;
 }
 
-export async function setToken(token: string, ttl: number, issued = false) {
+export async function setToken(token: string, ttl: number) {
   const store = await cookies();
-  const name = issued ? ISSUED_COOKIE_NAME : COOKIE_NAME;
   for (const other of sessionNames) {
-    if (other !== name && store.has(other)) store.set(other, "", { ...cookieOptions, maxAge: 0 });
+    if (other !== COOKIE_NAME && store.has(other)) store.set(other, "", { ...cookieOptions, maxAge: 0 });
   }
-  store.set(name, token, { ...cookieOptions, maxAge: ttl > 0 ? ttl : undefined });
+  store.set(COOKIE_NAME, token, { ...cookieOptions, maxAge: ttl > 0 ? ttl : undefined });
 }
 
 export async function clearToken() {

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { BASE_PATH } from "@/lib/base-path";
 import { requestOrigin } from "@/lib/request-origin";
-import { COOKIE_NAME, ISSUED_COOKIE_NAME } from "@/lib/session-cookies";
+import { COOKIE_NAME, LEGACY_ISSUED_COOKIE } from "@/lib/session-cookies";
 import { hardenedTransport } from "@/lib/transport";
 
 // Leave matcher unset. Next prefixes explicit matchers with /ui2, but the
@@ -25,7 +25,7 @@ export function proxy(req: NextRequest) {
       /^\/openbao-(horizontal|vertical)-(color|white)\.svg$/.test(rel)) return NextResponse.next();
 
   if (rel !== "/login" && rel !== "/login/" &&
-      !req.cookies.has(COOKIE_NAME) && !req.cookies.has(ISSUED_COOKIE_NAME)) {
+      !req.cookies.has(COOKIE_NAME) && !req.cookies.has(LEGACY_ISSUED_COOKIE)) {
     const next = new URLSearchParams({ next: path + url.search });
     return NextResponse.redirect(new URL(`${BASE_PATH}/login?${next}`, requestOrigin(req)));
   }

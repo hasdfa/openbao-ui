@@ -44,19 +44,29 @@ type RequestOptions = {
   namespace?: string;
 };
 
+/** HA standbys must forward internally or sit behind an active-only Service. */
+export async function fetchOpenBao(url: string, init: RequestInit) {
+  const res = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel();
+    const message = "OpenBao redirected the request. Point OPENBAO_ADDR at the active service or enable standby request forwarding.";
+    console.warn(message);
+    throw new OpenBaoRequestError(502, [message]);
+  }
+  return res;
+}
+
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { method = "GET", token, body, namespace } = opts;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token) headers["X-Vault-Token"] = token;
   if (namespace) headers["X-Vault-Namespace"] = namespace;
 
-  const res = await fetch(`${OPENBAO_ADDR}/v1/${path.replace(/^\/+/, "")}`, {
+  const res = await fetchOpenBao(`${OPENBAO_ADDR}/v1/${path.replace(/^\/+/, "")}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
-    redirect: "error",
   });
 
   const text = (await readBoundedBody(res, 1024 * 1024)).toString("utf8");
@@ -165,8 +175,6 @@ export const openbao = {
   /** Renew the current token; returns the new lease duration. */
   renewSelf: (token: string) =>
     request<AuthResponse>("auth/token/renew-self", { method: "POST", token }),
-
-  revokeSelf: (token: string) => request("auth/token/revoke-self", { method: "POST", token }),
 
   publicMounts: () => request<{ data: { auth?: Record<string, { type: string; description?: string }> } }>(
     "sys/internal/ui/mounts",

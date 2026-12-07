@@ -1,9 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { openbao, OPENBAO_ADDR, OpenBaoRequestError } from "@/lib/openbao";
+import { fetchOpenBao, openbao, OPENBAO_ADDR, OpenBaoRequestError } from "@/lib/openbao";
 import { BodyTooLargeError, readBoundedBody } from "@/lib/request-body";
 import { getToken } from "@/lib/session";
+
+const lookupFields = [
+  "accessor", "display_name", "policies", "entity_id", "ttl", "creation_time",
+  "expire_time", "renewable", "orphan", "path",
+];
+const renewalFields = ["lease_duration", "renewable", "policies", "accessor"];
+
+function tokenResponse(path: string[], body: Buffer<ArrayBuffer>, token: string) {
+  // Native API paths may include a namespace prefix or a legacy token suffix.
+  const apiPath = path.join("/").replace(/\/{2,}/g, "/");
+  const operation = apiPath.match(/(?:^|\/)auth\/token\/(lookup(?:-self|-accessor)?|renew(?:-self|-accessor)?)(?:\/|$)/)?.[1];
+  if (!operation || !body.length) return body;
+  const envelope = JSON.parse(body.toString("utf8"));
+  const lookup = operation.startsWith("lookup");
+  const key = lookup ? "data" : "auth";
+  const values = envelope[key];
+  // A KV engine may contain a secret with the same path suffix.
+  if (!values || (!apiPath.startsWith("auth/token/") &&
+      values.id !== token && values.client_token !== token)) return body;
+  const fields = lookup ? lookupFields : renewalFields;
+  return Buffer.from(JSON.stringify({ [key]: Object.fromEntries(fields.map(field => [field, values[field]])) }));
+}
 
 /**
  * Authenticated passthrough proxy: /ui2/api/bao/<path> -> OPENBAO_ADDR/v1/<path>
@@ -62,16 +84,15 @@ async function handle(
     // OpenBao also has public endpoints. A cookie must authenticate before
     // this proxy can forward anything, including bootstrap or discovery.
     await openbao.lookupSelf(token);
-    const upstream = await fetch(url, {
+    const upstream = await fetchOpenBao(url, {
       method: req.method,
       headers,
       body: body?.length ? body : undefined,
       cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
     });
     const data = await readBoundedBody(upstream, 4 * 1024 * 1024);
-    return new NextResponse(data.length ? data : null, {
+    const payload = upstream.ok ? tokenResponse(path, data, token) : data;
+    return new NextResponse(payload.length ? payload : null, {
       status: upstream.status,
       headers: {
         "Content-Type": upstream.headers.get("content-type") ?? "application/json",

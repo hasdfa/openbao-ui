@@ -85,7 +85,7 @@ export async function POST(req: Request) {
           ? await openbao.ldapLogin(mount, username, password, ns)
           : await openbao.userpassLogin(mount, username, password, ns);
       success();
-      await setToken(res.auth.client_token, res.auth.lease_duration, true);
+      await setToken(res.auth.client_token, res.auth.lease_duration);
       return withNamespace(
         NextResponse.json({ displayName: username, policies: res.auth.policies }),
         namespace,
@@ -108,7 +108,7 @@ export async function POST(req: Request) {
       ns,
     );
     success();
-    await setToken(res.auth.client_token, res.auth.lease_duration, true);
+    await setToken(res.auth.client_token, res.auth.lease_duration);
     return withNamespace(
       NextResponse.json({ displayName: "approle", policies: res.auth.policies }),
       namespace,

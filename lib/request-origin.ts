@@ -17,9 +17,12 @@ export function requestOrigin(req: Request): string {
   const origin = configuredOrigin();
   if (origin) return origin;
   const url = new URL(req.url);
-  const host = req.headers.get("host") ?? url.host;
-  if (!/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?$/i.test(host)) throw new Error("Invalid Host");
-  return new URL(`${url.protocol}//${host}`).origin;
+  const compat = !hardenedTransport();
+  const authority = (compat ? req.headers.get("x-forwarded-host") : null) ?? req.headers.get("host") ?? url.host;
+  const scheme = (compat ? req.headers.get("x-forwarded-proto") : null) ?? url.protocol.slice(0, -1);
+  if (scheme !== "https" && scheme !== "http") throw new Error("Invalid scheme");
+  if (!/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?$/i.test(authority)) throw new Error("Invalid Host");
+  return new URL(`${scheme}://${authority}`).origin;
 }
 
 export function oidcOrigin(req: Request): string {

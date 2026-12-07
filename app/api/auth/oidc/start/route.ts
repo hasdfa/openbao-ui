@@ -60,7 +60,8 @@ export async function POST(req: NextRequest) {
   const role = resolved.role;
   const hd = resolved.hd;
   const nonce = crypto.randomUUID();
-  if (!oidcLimiter.reserve([mount, email?.trim().toLowerCase() ?? ""])) {
+  const identity = email?.trim().toLowerCase();
+  if (identity && !oidcLimiter.reserve([mount, identity])) {
     return NextResponse.json({ error: "Too many sign-in attempts. Try again in a minute." }, { status: 429 });
   }
   let redirectUri: string;

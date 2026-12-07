@@ -8,9 +8,11 @@ remains the source of truth and the enforcement point for every operation.
   never readable by client-side JavaScript (mitigates token theft via XSS).
 - Upgrading from the previous production default requires a fresh sign-in.
   An explicit `BAO_COOKIE_NAME` remains supported.
-- Credentials minted during UI sign-in use a separate httpOnly cookie. Logout
-  attempts to revoke those tokens and clears the local session even if OpenBao
-  is unavailable. Pasted credentials remain valid after logout.
+- Sign-in and renewal store one session credential. Logout clears the cookie
+  for every auth method. OpenBao TTLs and explicit token revocation control the
+  lifetime of both the session credential and any children.
+- Token lookup and renewal through the BFF return UI metadata. Explicit token
+  creation returns the newly minted credential to the issuing user.
 - The cookie is `SameSite=lax`, `secure` in production, `path=/`.
 - All authenticated calls go through the BFF proxy (`/ui2/api/bao/*`), which
   injects the token server-side. The browser never sends the token directly.
@@ -36,7 +38,8 @@ remains the source of truth and the enforcement point for every operation.
   upstream — arbitrary client headers are not proxied.
 - The authenticated proxy validates the session with OpenBao before forwarding,
   caps requests at 2 MiB and responses at 4 MiB, and uses a 10-second upstream
-  timeout. Auth and discovery calls bound JSON responses to 1 MiB.
+  timeout. BFF calls reject upstream HTTP redirects. HA deployments need an
+  active-only Service or working standby request forwarding. Auth and discovery calls bound JSON responses to 1 MiB.
 - Compatibility mode fronts the native OpenBao API and Classic UI. Hardened
   mode removes both routes from the UI port. The login discovery endpoint
   reads only publicly listed auth mounts and returns path, type and description.
@@ -55,10 +58,11 @@ headers include `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
 Each server process limits concurrent or failed credential attempts to ten per
 minute. Token attempts use a credential digest. Password and AppRole attempts
 use namespace, mount and login identity. Successful attempts release their slot.
-OIDC allows twenty starts per minute per mount and normalized work email
-(or per mount for flows without email). Each limiter retains at most 4,096
-hashed identities. Use ingress rate limiting for source-IP limits across
-credentials or multiple replicas.
+Email-based OIDC allows twenty starts per minute per mount and normalized work
+email. Generic OIDC starts have no local identity bucket. Set ingress quotas on
+the OIDC start and login routes using a trusted source IP to bound anonymous
+traffic, attempts across identities, and requests across replicas. Each local
+limiter retains at most 4,096 hashed identities.
 
 ## OIDC
 - The OIDC login uses a server-generated `client_nonce` (httpOnly cookie) and

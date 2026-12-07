@@ -10,9 +10,9 @@ import { POST } from "@/app/api/bao/[...path]/route";
 import { OpenBaoRequestError } from "@/lib/openbao";
 
 const upstream = vi.fn();
-const forward = (body: string) => POST(new NextRequest("https://ui.example/ui2/api/bao/secret/data/demo", {
+const forward = (body: string, path = ["secret", "data", "demo"]) => POST(new NextRequest("https://ui.example/ui2/api/bao/secret/data/demo", {
   method: "POST", headers: { "x-vault-namespace": "team" }, body,
-}), { params: Promise.resolve({ path: ["secret", "data", "demo"] }) });
+}), { params: Promise.resolve({ path }) });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -27,7 +27,7 @@ it("validates the token independently of the selected workspace and bounds upstr
   expect(mocks.lookup).toHaveBeenCalledWith("fixture");
   expect(upstream).toHaveBeenCalledWith(expect.stringContaining("/v1/secret/data/demo"), expect.objectContaining({
     headers: expect.objectContaining({ "X-Vault-Namespace": "team", "X-Vault-Token": "fixture" }),
-    redirect: "error", signal: expect.any(AbortSignal),
+    redirect: "manual", signal: expect.any(AbortSignal),
   }));
 });
 
@@ -44,4 +44,39 @@ it("rejects expired sessions before forwarding", async () => {
   mocks.lookup.mockRejectedValue(new OpenBaoRequestError(403, ["expired"]));
   expect((await forward("{}")).status).toBe(401);
   expect(upstream).not.toHaveBeenCalled();
+});
+
+it.each(["lookup-self", "lookup", "lookup-accessor", "renew-self", "renew", "renew-accessor"])(
+  "returns only UI metadata for token %s", async operation => {
+    const lookup = operation.startsWith("lookup");
+    const envelope = lookup
+      ? { data: { id: "fixture", accessor: "a", display_name: "staff", meta: { private: "omit" } } }
+      : { auth: { client_token: "fixture", lease_duration: 60, private: "omit" } };
+    upstream.mockResolvedValue(Response.json(envelope));
+    const result = await forward("{}", ["auth", "token", operation]);
+    expect(await result.json()).toEqual(lookup
+      ? { data: { accessor: "a", display_name: "staff" } } : { auth: { lease_duration: 60 } });
+  },
+);
+
+it("preserves newly issued credentials", async () => {
+  const credential = { auth: { client_token: "new-child", accessor: "a" } };
+  upstream.mockResolvedValue(Response.json(credential));
+  expect(await (await forward("{}", ["auth", "token", "create"])).json()).toEqual(credential);
+});
+
+it("rejects a standby redirect without making another upstream request", async () => {
+  upstream.mockResolvedValue(Response.redirect("https://other.invalid", 307));
+  expect((await forward("{}")).status).toBe(502);
+  expect(upstream).toHaveBeenCalledTimes(1);
+});
+
+it("filters the session token on a namespace-qualified lookup and preserves a matching KV path", async () => {
+  upstream.mockResolvedValueOnce(Response.json({ data: { id: "fixture", accessor: "a" } }));
+  const lookup = await forward("{}", ["team", "auth", "token", "lookup-self"]);
+  expect(await lookup.json()).toEqual({ data: { accessor: "a" } });
+  const secret = { data: { data: { id: "application-id" }, metadata: { version: 1 } } };
+  upstream.mockResolvedValueOnce(Response.json(secret));
+  const read = await forward("{}", ["secret", "data", "auth", "token", "lookup-self"]);
+  expect(await read.json()).toEqual(secret);
 });

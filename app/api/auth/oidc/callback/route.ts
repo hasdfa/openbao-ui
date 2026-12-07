@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   } else {
     try {
       const res = await openbao.oidcCallback(mount, state, code, nonce);
-      await setToken(res.auth.client_token, res.auth.lease_duration, true);
+      await setToken(res.auth.client_token, res.auth.lease_duration);
     } catch {
       location = `${BASE_PATH}/login?error=OIDC+login+failed`;
     }

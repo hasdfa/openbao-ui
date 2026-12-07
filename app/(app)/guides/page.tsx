@@ -15,7 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label as FieldLabel } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { buildAppRoleSetup, buildSnippets, type GuideAuth } from "@/lib/guides";
+import { useNamespace } from "@/lib/namespace";
+import { cliEnvironment, buildAppRoleSetup, buildSnippets, type GuideAuth } from "@/lib/guides";
 import { useMounts } from "@/lib/kv";
 import { labelKey, useLabels } from "@/lib/labels";
 import { cn } from "@/lib/utils";
@@ -40,13 +41,14 @@ export default function GuidesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mounts]);
 
+  const { namespace } = useNamespace();
   const addr = useIntegrationOrigin();
   const snippets = React.useMemo(
-    () => addr ? buildSnippets({ addr, mount: mount || "secret", path, auth }) : [],
-    [addr, mount, path, auth],
+    () => addr ? buildSnippets({ addr, mount: mount || "secret", path, auth, namespace }) : [],
+    [addr, mount, path, auth, namespace],
   );
 
-  const setup = `export BAO_ADDR="${addr}"\n\n${buildAppRoleSetup({ mount: mount || "secret", path })}`;
+  const setup = `${cliEnvironment(addr ?? "", namespace)}\n\n${buildAppRoleSetup({ mount: mount || "secret", path })}`;
   const envName = (m: string) => labels?.[labelKey("environment", `${m}/`)]?.label || m;
 
   return (

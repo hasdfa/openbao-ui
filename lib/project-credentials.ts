@@ -24,6 +24,8 @@ export type ProjectCredential = {
 
 // Per-environment credentials returned for one-time reveal (never persisted).
 export type IssuedCred = {
+  namespace: string;
+  target: EnvTarget;
   env: string;
   role: string;
   roleId: string;
@@ -160,6 +162,7 @@ export function useIssueProjectCredential() {
 
       // Validate all scopes before creating any OpenBao resources.
       const planned = envs.map((e) => ({
+        target: e,
         ident: envIdent(e),
         ...credNames(project, envIdent(e), vars.level),
         policyHcl: buildAccessPolicy({ envs: [e], level: vars.level, paths: vars.paths }),
@@ -170,7 +173,7 @@ export function useIssueProjectCredential() {
 
       const issued: IssuedCred[] = [];
       const roles: ProjectCredential["roles"] = [];
-      for (const { ident, role, policy, policyHcl } of planned) {
+      for (const { ident, role, policy, policyHcl, target } of planned) {
         await baoFetch({
           path: `sys/policies/acl/${policy}`,
           method: "POST",
@@ -193,7 +196,7 @@ export function useIssueProjectCredential() {
           namespace,
           body: {},
         });
-        issued.push({ env: ident, role, roleId: rid.data.role_id, secretId: sid.data.secret_id, policy, mount });
+        issued.push({ namespace, target, env: ident, role, roleId: rid.data.role_id, secretId: sid.data.secret_id, policy, mount });
         roles.push({ env: ident, role, policy });
       }
 
