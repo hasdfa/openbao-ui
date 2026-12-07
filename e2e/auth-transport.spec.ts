@@ -3,18 +3,27 @@ import { expect, test } from "@playwright/test";
 const hardened = process.env.E2E_TRANSPORT === "hardened";
 const token = process.env.E2E_TOKEN ?? "root";
 
-test("login discovers the selected namespace's OIDC mount and starts sign-in there", async ({ page, request, baseURL }) => {
+test("login discovers the selected namespace's OIDC mount and starts sign-in there", async ({ page }) => {
   const namespace = `oidc-${Date.now()}`;
-  const headers = { origin: new URL(baseURL!).origin };
-  expect((await request.post("/ui2/api/auth/login", { headers, data: { method: "token", token } })).ok()).toBe(true);
   const path = `/ui2/api/bao/sys/namespaces/${namespace}`;
-  expect((await request.post(path, { headers, data: {} })).ok()).toBe(true);
+  const write = (url: string, method: "POST" | "DELETE", data?: object, ns = "") => page.evaluate(async ({ url, method, data, ns }) => {
+    const res = await fetch(url, {
+      method,
+      headers: { "content-type": "application/json", "x-vault-namespace": ns },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`${url} returned ${res.status}`);
+  }, { url, method, data, ns });
+  const login = () => write("/ui2/api/auth/login", "POST", { method: "token", token });
+  await page.goto("/ui2/login");
+  await login();
+  await write(path, "POST", {});
   try {
-    const scoped = { ...headers, "x-vault-namespace": namespace };
-    expect((await request.post("/ui2/api/bao/sys/auth/staff", { headers: scoped, data: {
+    await write("/ui2/api/bao/sys/auth/staff", "POST", {
       type: "oidc", description: "Team sign-in", config: { listing_visibility: "unauth" },
-    } })).ok()).toBe(true);
-    await page.goto("/ui2/login");
+    }, namespace);
+    await write("/ui2/api/auth/logout", "POST");
+    await page.reload();
     const signIn = page.getByRole("button", { name: "Team sign-in" });
     await expect(signIn).toHaveCount(0);
     await page.getByRole("button", { name: "Choose a namespace…" }).click();
@@ -24,7 +33,8 @@ test("login discovers the selected namespace's OIDC mount and starts sign-in the
     await signIn.click();
     expect((await started).postDataJSON()).toMatchObject({ mount: "staff", namespace });
   } finally {
-    expect((await request.delete(path, { headers })).ok()).toBe(true);
+    await login();
+    await write(path, "DELETE");
   }
 });
 
