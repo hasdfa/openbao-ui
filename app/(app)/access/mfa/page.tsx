@@ -9,7 +9,6 @@ import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError } from "@/lib/bao-client";
 import { useAuthMethods } from "@/lib/auth-methods";
 import {
@@ -35,10 +34,10 @@ export default function MfaPage() {
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <Label>{label}</Label>
+    <label className="flex min-w-0 flex-col gap-2">
+      <span className="text-sm font-medium leading-none">{label}</span>
       {children}
-    </div>
+    </label>
   );
 }
 

@@ -376,20 +376,21 @@ function MemberDetail({
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">Assign a role</span>
+        <label htmlFor="assign-role" className="text-sm font-medium">Assign a role</label>
         {available.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No more roles to assign. Create one above.
           </p>
         ) : (
           <select
+            id="assign-role"
             value=""
             disabled={setMembers.isPending}
             onChange={(e) => {
               const g = available.find((x) => x.id === e.target.value);
               if (g) addRole(g);
             }}
-            className="h-9 w-64 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-9 w-64 max-w-full rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="" disabled>
               Assign role…

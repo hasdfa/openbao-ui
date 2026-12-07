@@ -103,7 +103,7 @@ export default function PoliciesPage() {
       backLabel="All policies"
     >
       {/* list */}
-      <ListPane className="overflow-auto p-3 md:w-64">
+      <ListPane className="overflow-auto p-3 md:w-64 md:pl-6">
         <Button size="sm" className="mb-2 w-full" onClick={() => guard(openNew)}>
           <Plus /> New policy
         </Button>

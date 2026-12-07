@@ -1,11 +1,13 @@
 "use client";
 
-import { Menu, X } from "lucide-react";
+import { Menu } from "lucide-react";
+import { usePathname } from "next/navigation";
 import * as React from "react";
 
 import { AppSidebar } from "@/components/app-sidebar";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
+import { trapDialogTab } from "@/components/ui/dialog";
 import { useNamespace } from "@/lib/namespace";
 import { UnsavedProvider } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
@@ -18,14 +20,43 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const [navOpen, setNavOpen] = React.useState(false);
+  const pathname = usePathname();
+  const [previousPath, setPreviousPath] = React.useState(pathname);
+  if (previousPath !== pathname) {
+    setPreviousPath(pathname);
+    setNavOpen(false);
+  }
   const { namespace } = useNamespace();
+
+  const opener = React.useRef<HTMLButtonElement>(null);
+  const closeButton = React.useRef<HTMLButtonElement>(null);
 
   React.useEffect(() => {
     if (!navOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setNavOpen(false);
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    closeButton.current?.focus();
+    const desktop = window.matchMedia("(min-width: 48rem)");
+    const onResize = () => {
+      if (desktop.matches) setNavOpen(false);
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector('[aria-modal="true"]:not(#app-navigation)')) {
+        setNavOpen(false);
+      }
+    };
+    desktop.addEventListener("change", onResize);
+    document.addEventListener("keydown", onEscape);
+    const trigger = opener.current;
+    return () => {
+      desktop.removeEventListener("change", onResize);
+      document.removeEventListener("keydown", onEscape);
+      if (!desktop.matches) trigger?.focus();
+    };
   }, [navOpen]);
+
+  function onDrawerKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (!navOpen || (e.target as HTMLElement).closest('[role="dialog"]') !== e.currentTarget) return;
+    trapDialogTab(e);
+  }
 
   return (
     <UnsavedProvider>
@@ -36,8 +67,8 @@ export function AppShell({
             they are invisible and inert rather than removed. */}
         <button
           type="button"
-          aria-label="Close navigation"
-          tabIndex={navOpen ? 0 : -1}
+          aria-hidden="true"
+          tabIndex={-1}
           className={cn(
             "fixed inset-0 z-40 bg-foreground/40 transition-opacity ease-out md:hidden",
             navOpen ? "opacity-100 duration-300" : "pointer-events-none opacity-0 duration-200",
@@ -45,29 +76,37 @@ export function AppShell({
           onClick={() => setNavOpen(false)}
         />
         <div
+          id="app-navigation"
+          role={navOpen ? "dialog" : undefined}
+          aria-label={navOpen ? "Navigation" : undefined}
+          aria-modal={navOpen || undefined}
+          onKeyDown={onDrawerKey}
           className={cn(
             // Resting state is `translate: none`, never translate-x-0: any translate
             // makes this the containing block for fixed children, and the ⌘K
             // palette and dialogs opened from the sidebar would be boxed inside it.
-            "fixed inset-y-0 left-0 z-50 flex h-dvh w-60 shrink-0 flex-col transition-[translate,visibility] ease-[var(--ease-drawer)] md:visible md:static md:h-auto md:translate-none md:transition-none",
+            "fixed inset-y-0 left-0 z-50 flex h-dvh w-60 shrink-0 flex-col ease-[var(--ease-drawer)] md:visible md:static md:h-auto md:translate-none md:transition-none",
             navOpen
-              ? "translate-none shadow-xl duration-300 md:shadow-none"
-              : "invisible -translate-x-full duration-200",
+              ? "translate-none shadow-xl transition-[translate] duration-300 md:shadow-none"
+              : "invisible -translate-x-full transition-[translate,visibility] duration-200",
           )}
         >
-          <AppSidebar displayName={displayName} onNavigate={() => setNavOpen(false)} />
+          <AppSidebar displayName={displayName} closeButton={closeButton} onNavigate={() => setNavOpen(false)} />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div inert={navOpen} className="flex min-w-0 flex-1 flex-col">
           <header className="flex h-12 items-center gap-2 border-b bg-background px-3 md:hidden">
             <Button
               type="button"
               variant="ghost"
               size="icon"
               className="size-11"
+              ref={opener}
               aria-label="Open navigation"
+              aria-controls="app-navigation"
+              aria-expanded={navOpen}
               onClick={() => setNavOpen(true)}
             >
-              {navOpen ? <X /> : <Menu />}
+              <Menu />
             </Button>
             <Logo variant="horizontal" className="h-5 w-auto" />
           </header>
