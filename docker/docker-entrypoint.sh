@@ -20,6 +20,10 @@ fi
 
 # Kubernetes sets HOSTNAME to the pod name, which Next.js would bind to instead
 # of every interface (breaking 127.0.0.1 and port-forwards).
-HOSTNAME=0.0.0.0 node /app/server.js &
+(
+  unset BAO_SEAL_STATIC_KEY BAO_DEV_ROOT_TOKEN_ID
+  export HOSTNAME=0.0.0.0
+  exec node /app/server.js
+) &
 
 exec "$@"
