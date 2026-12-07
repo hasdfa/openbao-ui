@@ -38,17 +38,23 @@ export function AppShell({
     const onResize = () => {
       if (desktop.matches) setNavOpen(false);
     };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector('[aria-modal="true"]:not(#app-navigation)')) {
+        setNavOpen(false);
+      }
+    };
     desktop.addEventListener("change", onResize);
+    document.addEventListener("keydown", onEscape);
     const trigger = opener.current;
     return () => {
       desktop.removeEventListener("change", onResize);
+      document.removeEventListener("keydown", onEscape);
       if (!desktop.matches) trigger?.focus();
     };
   }, [navOpen]);
 
   function onDrawerKey(e: React.KeyboardEvent<HTMLDivElement>) {
     if (!navOpen || (e.target as HTMLElement).closest('[role="dialog"]') !== e.currentTarget) return;
-    if (e.key === "Escape") setNavOpen(false);
     trapDialogTab(e);
   }
 

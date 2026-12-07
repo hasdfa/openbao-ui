@@ -3,13 +3,14 @@ import { expect, test } from "@playwright/test";
 test.use({ viewport: { width: 320, height: 844 } });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await page.fill("#token", process.env.E2E_TOKEN ?? "root");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  const login = await page.request.post("/ui2/api/auth/login", {
+    data: { method: "token", token: process.env.E2E_TOKEN ?? "root" },
+  });
+  expect(login.status()).toBe(200);
 });
 
 test("mobile navigation contains focus and yields Escape to nested dialogs", async ({ page }) => {
+  await page.goto("/ui2");
   const opener = page.getByRole("button", { name: "Open navigation" });
   await opener.focus();
   await page.keyboard.press("Enter");
@@ -26,6 +27,8 @@ test("mobile navigation contains focus and yields Escape to nested dialogs", asy
   await page.keyboard.press("Enter");
   const nested = page.getByRole("dialog", { name: "Switch namespace" });
   await expect(nested.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(nested).toHaveCount(0);
   await expect(workspace).toBeFocused();
@@ -34,6 +37,12 @@ test("mobile navigation contains focus and yields Escape to nested dialogs", asy
   await expect(page.getByRole("textbox", { name: "Jump to" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(search).toBeFocused();
+  await drawer.getByText("Signed in as", { exact: false }).last().click();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("textbox", { name: "Jump to" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(opener).toBeFocused();
 
@@ -108,6 +117,13 @@ test("policy navigation keeps the desktop inset and guards the mobile draft", as
   await page.keyboard.press("Escape");
   await expect(confirm).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Guides", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: /Search/ }).press("Enter");
+  await page.getByRole("textbox", { name: "Jump to" }).fill("Settings · Profile");
+  await page.getByRole("textbox", { name: "Jump to" }).press("Enter");
+  await expect(confirm.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(page).toHaveURL(/\/ui2\/access$/);
   await page.keyboard.press("Escape");
   await expect(name).toHaveValue("synthetic-policy");
 });
@@ -121,6 +137,9 @@ test("long token role names fit inside the create dialog at 320px", async ({ pag
   await page.getByRole("button", { name: "Create token" }).click();
   const dialog = page.getByRole("dialog", { name: "Create token" });
   await dialog.getByRole("combobox", { name: "Role (optional)" }).selectOption(role);
+  const bounds = await dialog.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 

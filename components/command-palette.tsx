@@ -11,11 +11,13 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
+import { createPortal } from "react-dom";
 
 import { trapDialogTab } from "@/components/ui/dialog";
 import { useTheme } from "@/components/theme";
 import { useMounts } from "@/lib/kv";
 import { secretsHref } from "@/lib/secrets-href";
+import { useUnsavedGuard } from "@/lib/unsaved";
 
 type Command = {
   id: string;
@@ -27,6 +29,7 @@ type Command = {
 
 export function CommandPalette() {
   const router = useRouter();
+  const guard = useUnsavedGuard();
   const { toggle } = useTheme();
   const { data: mounts } = useMounts();
   const [open, setOpen] = React.useState(false);
@@ -43,6 +46,7 @@ export function CommandPalette() {
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (!open && document.querySelector('[aria-modal="true"]:not(#app-navigation)')) return;
         e.preventDefault();
         if (open) setOpen(false);
         else show();
@@ -64,10 +68,10 @@ export function CommandPalette() {
 
   const go = React.useCallback(
     (href: string) => () => {
-      router.push(href);
       setOpen(false);
+      guard(() => router.push(href));
     },
-    [router],
+    [guard, router],
   );
 
   const commands = React.useMemo<Command[]>(() => {
@@ -139,7 +143,7 @@ export function CommandPalette() {
         <kbd className="rounded border bg-muted px-1.5 font-sans text-[10px] font-medium">⌘K</kbd>
       </button>
 
-      {open ? (
+      {open ? createPortal(
         <div
           className="fixed inset-0 z-50 flex items-start justify-center bg-foreground/40 p-4 pt-[15vh] backdrop-blur-sm duration-100 ease-out animate-in fade-in-0"
           onClick={() => setOpen(false)}
@@ -199,7 +203,8 @@ export function CommandPalette() {
               )}
             </ul>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );
