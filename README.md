@@ -261,13 +261,13 @@ version, and UI releases add the UI version:
 
 | Our image (`ghcr.io/hasdfa/openbao-ui`) | Embedded OpenBao | UI | Moves? |
 | --- | --- | --- | --- |
-| `:0.2.0-openbao2.7.3` | `2.7.3` | release `v0.2.0` | never |
-| `:0.2-openbao2.7` | newest `2.7.x` built | newest `0.2.x` | yes |
+| `:v2.7.3-0.2.0` | `2.7.3` | release `v0.2.0` | never |
+| `:v2.7-0.2` | newest `2.7.x` built | newest `0.2.x` | yes |
 | `:2.7.3`, `:2.7`, `:2` | `2.7.3` | newest `main` | yes |
 | `:latest` | newest released OpenBao | newest `main` | yes |
 | `:sha-<commit>` | the commit's pin | that commit | never |
 
-Pin a `<ui>-openbao<version>` tag (or a digest) in production. The OpenBao-only
+Pin a `v<openbao>-<ui>` tag (or a digest) in production. The OpenBao-only
 tags follow `main`, so a UI change can land under a tag you already deployed.
 
 - **`.openbao-version`** records the release version and **`.openbao-image`**
@@ -285,7 +285,7 @@ tags follow `main`, so a UI change can land under a tag you already deployed.
   the PR. A retry verifies and reuses the branch. Pushes to `main` also
   publish `:latest` and the current version tags.
 - A UI release starts from a `vX.Y.Z` git tag that matches `package.json`.
-  It publishes `:X.Y.Z-openbao<pin>` and refuses to overwrite one that
+  It publishes `:v<pin>-X.Y.Z` and refuses to overwrite one that
   exists. To build the same release for another OpenBao line, dispatch
   **Publish image** on the release tag with `openbao_version`. A build older
   than the pin does not move `:<major>` or `:latest`.
