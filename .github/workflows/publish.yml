@@ -32,7 +32,7 @@ on:
         required: false
         default: ""
       make_latest:
-        description: "Also move the :latest tag to this build"
+        description: "Also move :latest (default branch only, OpenBao at least the pin)"
         type: boolean
         required: false
         default: true

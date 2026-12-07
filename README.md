@@ -269,7 +269,7 @@ version, and UI releases add the UI version:
 Pin a `<ui>-openbao-<version>` tag (or a digest) in production. The OpenBao-only
 tags follow `main`, so a UI change can land under a tag you already deployed.
 Between a sync publishing a new OpenBao and its pin PR merging, a push to `main`
-moves `:latest`, `:<major>` and `:<major>.<minor>` back to the pinned version.
+moves `:latest` and any rolling tag both versions share back to the pin.
 `:sha-<commit>` names the source commit; a rerun rebuilds it, so pin a digest
 for the exact artifact.
 
@@ -286,7 +286,8 @@ for the exact artifact.
   for its upstream pin. If repository settings restrict Actions from opening
   PRs, the run summary links to the prepared branch so a maintainer can open
   the PR. A retry verifies and reuses the branch. Pushes to `main` also
-  publish `:latest` and the current version tags.
+  publish `:latest` and the current version tags. A manual sync must run from
+  the default branch.
 - A UI release starts from a `vX.Y.Z` git tag that matches `package.json`.
   It publishes only `:X.Y.Z-openbao-<pin>` and fails if that tag exists or
   GHCR can't confirm it is missing. To build the same release for another

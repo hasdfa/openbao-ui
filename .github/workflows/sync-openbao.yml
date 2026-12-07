@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Force a specific OpenBao version (e.g. 2.5.5). Blank = latest release."
+        description: "Force a specific OpenBao version (e.g. 2.5.5). Blank = latest release. Run from the default branch."
         type: string
         required: false
         default: ""
@@ -24,8 +24,6 @@ permissions:
 jobs:
   discover:
     name: Discover latest OpenBao release
-    # publish.yml treats a tag ref as a UI release, so sync only from the default branch.
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -48,8 +46,14 @@ jobs:
           IMAGE_NAME: ${{ github.repository }}
           GH_ACTOR: ${{ github.actor }}
           FORCED: ${{ inputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
+          # publish.yml treats a tag ref as a UI release and publishes rolling
+          # tags only from the default branch, so sync must run there.
+          if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "::error::Run sync from the default branch ($DEFAULT_BRANCH), not $GITHUB_REF"; exit 1
+          fi
 
           # 1) Target version: forced input, else OpenBao's latest (non-pre) release.
           if [ -n "$FORCED" ]; then
