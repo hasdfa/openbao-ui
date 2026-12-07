@@ -7,21 +7,21 @@ image**.
 
 ## Screenshots
 
-Create a **shareable, project-scoped access group** across an environment group —
-with a live preview of the exact OpenBao policy it generates:
+Grant a team read access to the **payments** project in staging and production.
+The access builder previews the OpenBao policy before you save it.
 
-![Creating a shareable access group](docs/screenshots/walkthrough.gif)
+![Selecting staging, production, and the payments folder, then saving the reader role](docs/screenshots/walkthrough.gif)
 
-Give your service an **app identity (AppRole)** so it gets a short-lived, scoped
-token in production — the guide is wired to your environment and secret path:
+Choose **AppRole** in the integration guide to see the setup commands and a
+Node.js example for reading `payments/config` in production.
 
-![App identity (AppRole) setup](docs/screenshots/app-identity.gif)
+![Configuring the production AppRole guide and opening its Node.js example](docs/screenshots/app-identity.gif)
 
 |  |  |
 | --- | --- |
-| ![Overview](docs/screenshots/overview.png)<br/>**Overview** — seal status, token policies, engines | ![Secrets & environment groups](docs/screenshots/secrets.png)<br/>**Secrets** — environments, colors & shareable env groups |
-| ![Scoped access builder](docs/screenshots/grant-access.png)<br/>**Grant access** — env group × project × level → policy + group | ![Team](docs/screenshots/team.png)<br/>**Team** — scoped roles + member assignment |
-| ![App identity guide](docs/screenshots/guides-app-identity.png)<br/>**Guides** — app identity (AppRole) setup + snippets | ![Secret detail](docs/screenshots/secret-detail.png)<br/>**Secret** — KV value view |
+| ![OpenBao status and system details](docs/screenshots/overview.png)<br/>**Overview** — seal status, version, and engine counts | ![Projects across development, production, and staging](docs/screenshots/secrets.png)<br/>**Secrets** — projects by environment |
+| ![Policy preview for the payments reader role](docs/screenshots/grant-access.png)<br/>**Grant access** — preview a scoped policy | ![Demo team member and assigned role](docs/screenshots/team.png)<br/>**Team** — members and their roles |
+| ![AppRole setup commands for payments](docs/screenshots/guides-app-identity.png)<br/>**Guides** — connect a service with AppRole | ![Production configuration and its two versions](docs/screenshots/secret-detail.png)<br/>**Secret detail** — fields and version history |
 
 ## Architecture
 
