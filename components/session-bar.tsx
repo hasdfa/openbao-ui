@@ -1,5 +1,6 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { RefreshCw } from "lucide-react";
 import * as React from "react";
 
@@ -54,7 +55,7 @@ export function SessionBar({ displayName }: { displayName: string }) {
           {/* ticks every second: fixed-width digits keep the line from jittering */}
           <span className="tabular-nums">{expiring ? (remaining > 0 ? `expires in ${fmt(remaining)}` : "expired") : "never expires"}</span>
           {expiring && renewable ? (
-            <button
+            <ButtonPrimitive
               type="button"
               onClick={() => renew.mutate()}
               disabled={renew.isPending}
@@ -63,7 +64,7 @@ export function SessionBar({ displayName }: { displayName: string }) {
               className="-m-1 inline-flex size-6 items-center justify-center rounded text-foreground transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               <RefreshCw className={`size-3 ${renew.isPending ? "animate-spin" : ""}`} />
-            </button>
+            </ButtonPrimitive>
           ) : null}
         </div>
       </div>

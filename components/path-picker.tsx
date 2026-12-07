@@ -1,11 +1,13 @@
 "use client";
 
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { ChevronRight, FileKey2, Folder, Plus, X } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useKvList } from "@/lib/kv";
 import { cn } from "@/lib/utils";
 
@@ -88,9 +90,9 @@ export function PathPicker({
           {value.map((p) => (
             <span key={p} className="flex items-center gap-1 rounded-md border bg-muted/40 py-0.5 pl-2 pr-1 font-mono text-xs">
               {p}
-              <button type="button" onClick={() => toggle(p)} title="Remove" aria-label={`Remove ${p}`} className="-my-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+              <ButtonPrimitive type="button" onClick={() => toggle(p)} title="Remove" aria-label={`Remove ${p}`} className="-my-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
                 <X className="size-3" />
-              </button>
+              </ButtonPrimitive>
             </span>
           ))}
         </div>
@@ -194,18 +196,18 @@ function CheckRow({
       style={{ paddingLeft: depth * 16 + 4 }}
     >
       {onExpand ? (
-        <button type="button" onClick={onExpand} className="shrink-0 rounded p-0.5 hover:bg-accent" aria-label={open ? "Collapse" : "Expand"}>
+        <ButtonPrimitive type="button" onClick={onExpand} className="shrink-0 rounded p-0.5 hover:bg-accent" aria-label={open ? "Collapse" : "Expand"}>
           <ChevronRight className={cn("size-3.5 text-muted-foreground transition-transform", open && "rotate-90")} />
-        </button>
+        </ButtonPrimitive>
       ) : (
         <span className="w-[18px] shrink-0" />
       )}
-      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={onToggle} />
+      <Label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+        <Checkbox aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onToggle} />
         <Icon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="truncate font-mono">{label}</span>
         {hint ? <span className="shrink-0 font-mono text-xs text-muted-foreground">{hint}</span> : null}
-      </label>
+      </Label>
     </div>
   );
 }

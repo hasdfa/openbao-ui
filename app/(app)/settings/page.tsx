@@ -1,5 +1,6 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 
 import { LogoutButton } from "@/components/logout-button";
@@ -37,7 +38,7 @@ export default function ProfilePage() {
       ) : !t ? (
         <p className="text-sm text-destructive">Could not load token details.</p>
       ) : (
-        <div className="rounded-xl border p-6">
+        <LayerCard className="rounded-xl p-6 overflow-visible">
           <div className="mb-4 flex items-start justify-between">
             <div className="flex items-center gap-3">
               <div className="flex size-10 items-center justify-center rounded-md bg-secondary text-secondary-foreground">
@@ -88,7 +89,7 @@ export default function ProfilePage() {
           <div className="mt-4 border-t pt-4">
             <LogoutButton />
           </div>
-        </div>
+        </LayerCard>
       )}
     </div>
   );

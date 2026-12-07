@@ -1,22 +1,17 @@
-import * as React from "react";
+"use client";
+
+import { inputVariants } from "@cloudflare/kumo/components/input";
+import { Input as InputPrimitive } from "@cloudflare/kumo/primitives/input";
+import type { ComponentProps } from "react";
 
 import { cn } from "@/lib/utils";
 
-const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
-  ({ className, type, ...props }, ref) => {
-    return (
-      <input
-        type={type}
-        className={cn(
-          "flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow,border-color] file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground hover:border-foreground/20 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50",
-          className,
-        )}
-        ref={ref}
-        {...props}
-      />
-    );
-  },
-);
-Input.displayName = "Input";
-
-export { Input };
+// Labels live in the surrounding forms, including inline table editors.
+export function Input({ className, ...props }: ComponentProps<"input">) {
+  return (
+    <InputPrimitive
+      {...props}
+      className={cn(inputVariants({ focusIndicator: true }), "w-full min-w-0 text-sm", className)}
+    />
+  );
+}

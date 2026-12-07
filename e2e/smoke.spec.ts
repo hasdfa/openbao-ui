@@ -205,7 +205,8 @@ test("kv: the fields table offers only what the token may do", async ({ page }) 
   const signIn = async (user: string) => {
     await page.context().clearCookies();
     await page.goto("/ui2/login");
-    await page.selectOption("#method", "userpass");
+    await page.locator("#method").click();
+    await page.getByRole("option", { name: "Username & Password" }).click();
     await page.fill("#username", user);
     await page.fill("#password", password);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -545,7 +546,8 @@ test("team: create a role and assign it to a member", async ({ page }) => {
 
   await page.getByRole("button", { name: member }).click();
   await expect(page.getByText("No roles assigned.")).toBeVisible();
-  await page.getByRole("combobox", { name: "Assign a role" }).selectOption({ label: "viewer" });
+  await page.getByRole("combobox", { name: "Assign a role" }).click();
+  await page.getByRole("option", { name: "viewer", exact: true }).click();
 
   // the role badge + its remove control appear
   await expect(page.getByRole("button", { name: "Remove viewer" })).toBeVisible();
@@ -608,9 +610,9 @@ test("secrets: disabling an env warns about referencing scoped roles", async ({ 
   dialog = page.getByRole("dialog");
   await dialog.getByPlaceholder("payments-prod-viewer").fill(role);
   await dialog.getByRole("button", { name: "Specific environments" }).click();
-  await dialog.locator("label").filter({ hasText: env }).locator("input").check();
+  await dialog.getByRole("checkbox", { name: env, exact: true }).check();
   // grant on all paths in that env
-  await dialog.locator("label").filter({ hasText: "Everything" }).locator("input").check();
+  await dialog.getByRole("checkbox", { name: /Everything/ }).check();
   await dialog.getByRole("button", { name: "Grant access", exact: true }).click();
   await expect(page.getByText(role)).toBeVisible();
 
@@ -636,7 +638,7 @@ test("team: grant scoped access (app-specific role) with live policy preview", a
   await dialog.getByRole("button", { name: "Specific environments" }).click();
   for (const c of await dialog.getByRole("checkbox").all()) await c.check();
   // grant the whole environment via the path picker
-  await dialog.locator("label").filter({ hasText: "Everything" }).locator("input").check();
+  await dialog.getByRole("checkbox", { name: /Everything/ }).check();
 
   // the generated policy preview reflects the selection
   await expect(dialog.getByText("secret/data/*")).toBeVisible();
@@ -662,7 +664,7 @@ test("access: issue a project credential reveals role_id/secret_id", async ({ pa
   await dialog.getByRole("button", { name: "Specific environments" }).click();
   await dialog.getByRole("checkbox").first().check();
   // grant the whole environment via the path picker
-  await dialog.locator("label").filter({ hasText: "Everything" }).locator("input").check();
+  await dialog.getByRole("checkbox", { name: /Everything/ }).check();
   await dialog.getByRole("button", { name: "Issue credential" }).click();
 
   // reveal step shows the one-time credentials
@@ -748,7 +750,7 @@ test("secrets: projects view + register a new project", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
   await page.goto("/ui2/secrets/projects");
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "New project" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByPlaceholder("payments", { exact: true }).fill(project);
@@ -776,7 +778,7 @@ test("auth: Google sign-in wizard renders", async ({ page }) => {
   // the callback redirect URI the operator must register with Google is shown
   await expect(page.getByText("/ui2/api/auth/oidc/callback")).toBeVisible();
   await expect(page.getByText("Client ID")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Who can join" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Who can join" })).toBeVisible();
   await expect(page.getByText("Only these email domains")).toBeVisible();
   await expect(page.getByLabel("Add email domain")).toBeVisible();
   await expect(page.getByLabel("Default role")).toBeVisible();
@@ -809,7 +811,8 @@ test("login customization: branding + method discovery", async ({ page }) => {
   // enable an OIDC method and surface it on the login page (listing_visibility)
   await page.goto("/ui2/access/auth");
   await page.getByRole("button", { name: "Enable method" }).click();
-  await page.getByRole("dialog").getByRole("combobox", { name: "Type", exact: true }).selectOption("oidc");
+  await page.getByRole("dialog").getByRole("combobox", { name: "Type", exact: true }).click();
+  await page.getByRole("option", { name: "oidc", exact: true }).click();
   await page.getByRole("button", { name: "Enable", exact: true }).click();
   // select the freshly enabled method from the list, then open Tune
   await page.getByRole("button", { name: /^oidc\// }).click();

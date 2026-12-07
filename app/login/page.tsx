@@ -1,23 +1,19 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { LogIn } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
 import { Logo } from "@/components/logo";
 import { SealGate } from "@/components/seal-gate";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError, readApiJson, responseError } from "@/lib/bao-client";
 import { API_BASE, BASE_PATH } from "@/lib/base-path";
 import { useTransport } from "@/lib/transport-context";
@@ -230,21 +226,15 @@ function LoginForm() {
     <form onSubmit={submit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <Label htmlFor="method">Method</Label>
-        <select
+        <Select
           id="method"
           value={method}
-          onChange={(e) => {
-            setMethod(e.target.value);
+          onValueChange={(value) => {
+            setMethod(value);
             setError(null);
           }}
-          className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {METHODS.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
+          items={METHODS}
+        />
       </div>
 
       {method === "token" ? (
@@ -300,22 +290,22 @@ function LoginForm() {
 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-muted/30 to-muted/60 p-4">
-      <Card className="w-full max-w-sm overflow-hidden rounded-2xl shadow-xl duration-200 ease-out animate-in fade-in-0">
+      <LayerCard className="w-full max-w-sm overflow-hidden rounded-2xl shadow-xl duration-200 ease-out animate-in fade-in-0">
         {branding.accent ? (
           <div className="h-1.5 w-full" style={{ backgroundColor: branding.accent }} />
         ) : null}
-        <CardHeader>
+        <header className="flex flex-col gap-1.5 p-6">
           {branding.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={branding.logoUrl} alt={title} className="mx-auto mb-2 h-16 w-auto" />
           ) : (
             <Logo variant="vertical" className="mx-auto mb-2 h-20 w-auto" />
           )}
-          <CardTitle className="text-center text-xl">{title}</CardTitle>
-          <CardDescription className="text-center">{subtitle}</CardDescription>
+          <h1 className="font-semibold tracking-tight text-center text-xl">{title}</h1>
+          <p className="text-sm text-kumo-subtle text-center">{subtitle}</p>
           {hardened && <p className="text-sm text-muted-foreground">To initialize or unseal this instance, use the OpenBao operator CLI.</p>}
-        </CardHeader>
-        <CardContent>
+        </header>
+        <div className="px-6 pb-6">
           <div className="mb-4">
             {showNs ? (
               <Field label="Namespace" htmlFor="namespace">
@@ -334,13 +324,13 @@ function LoginForm() {
                 />
               </Field>
             ) : (
-              <button
+              <ButtonPrimitive
                 type="button"
                 onClick={() => setShowNs(true)}
                 className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               >
                 Choose a namespace…
-              </button>
+              </ButtonPrimitive>
             )}
           </div>
           {error ? (
@@ -395,7 +385,7 @@ function LoginForm() {
                     disabled={loading}
                     onClick={() => oidcButton(m.path.replace(/\/$/, ""))}
                     style={
-                      branding.accent ? { backgroundColor: branding.accent } : undefined
+                      branding.accent ? { "--color-kumo-brand": branding.accent } as CSSProperties : undefined
                     }
                   >
                     <LogIn /> {m.description || `Continue with ${m.path.replace(/\/$/, "")}`}
@@ -407,8 +397,8 @@ function LoginForm() {
           ) : (
             credentialForm
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </LayerCard>
     </main>
   );
 }

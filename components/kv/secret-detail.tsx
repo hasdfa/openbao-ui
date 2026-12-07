@@ -1,5 +1,6 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { Pencil, RotateCcw } from "lucide-react";
 import * as React from "react";
 
@@ -284,7 +285,7 @@ export function SecretDetail({
                     const status = versionStatus(v);
                     return (
                       <li key={v.version}>
-                        <button
+                        <ButtonPrimitive
                           onClick={() => setVersion(v.version)}
                           className={cn(
                             "flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent",
@@ -307,7 +308,7 @@ export function SecretDetail({
                               {status.label}
                             </span>
                           </span>
-                        </button>
+                        </ButtonPrimitive>
                       </li>
                     );
                   })}

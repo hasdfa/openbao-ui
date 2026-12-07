@@ -1,5 +1,6 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { ChevronsUpDown, Layers } from "lucide-react";
 import * as React from "react";
 
@@ -34,7 +35,7 @@ export function NamespaceSwitcher() {
 
   return (
     <>
-      <button
+      <ButtonPrimitive
         onClick={() => setOpen(true)}
         className="flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-accent"
       >
@@ -46,7 +47,7 @@ export function NamespaceSwitcher() {
           <span className="block truncate font-medium">{wsName(namespace)}</span>
         </span>
         <ChevronsUpDown className="size-4 text-muted-foreground" />
-      </button>
+      </ButtonPrimitive>
 
       <Dialog open={open} onClose={() => setOpen(false)}>
         <DialogHeader
@@ -56,19 +57,19 @@ export function NamespaceSwitcher() {
         />
 
         <div className="flex flex-col gap-1">
-          <button
+          <ButtonPrimitive
             onClick={() => choose("")}
             className={`rounded-md px-3 py-2 text-left text-sm hover:bg-accent ${namespace === "" ? "bg-accent font-medium" : ""}`}
           >
             {wsName("")}
-          </button>
+          </ButtonPrimitive>
           {isLoading ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">Loading…</p>
           ) : (
             options.map((ns) => {
               const named = wsLabels?.[labelKey("workspace", ns)]?.label;
               return (
-                <button
+                <ButtonPrimitive
                   key={ns}
                   onClick={() => choose(ns)}
                   className={`flex flex-col rounded-md px-3 py-2 text-left text-sm hover:bg-accent ${namespace === ns ? "bg-accent font-medium" : ""}`}
@@ -77,7 +78,7 @@ export function NamespaceSwitcher() {
                   {named ? (
                     <span className="font-mono text-xs text-muted-foreground">{ns}</span>
                   ) : null}
-                </button>
+                </ButtonPrimitive>
               );
             })
           )}

@@ -1,7 +1,9 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { Box, ChevronRight, FileKey, Folder, Pencil, Plus } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryError } from "@/components/query-error";
@@ -13,7 +15,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError } from "@/lib/bao-client";
 import {
   useCubbyholeDelete,
@@ -47,7 +48,7 @@ export function CubbyholeDashboard({ segments }: { segments: string[] }) {
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-1 border-b px-4 py-3 text-sm">
         <Box className="mr-1 size-4 text-muted-foreground" />
-        <button
+        <ButtonPrimitive
           className="font-medium hover:underline"
           onClick={() => {
             setPath("");
@@ -55,12 +56,12 @@ export function CubbyholeDashboard({ segments }: { segments: string[] }) {
           }}
         >
           cubbyhole
-        </button>
+        </ButtonPrimitive>
         {path
           ? path.split("/").filter(Boolean).map((seg, i, arr) => (
               <React.Fragment key={i}>
                 <ChevronRight className="size-3.5 text-muted-foreground" />
-                <button
+                <ButtonPrimitive
                   className="hover:underline"
                   onClick={() => {
                     setPath(arr.slice(0, i + 1).join("/"));
@@ -68,7 +69,7 @@ export function CubbyholeDashboard({ segments }: { segments: string[] }) {
                   }}
                 >
                   {seg}
-                </button>
+                </ButtonPrimitive>
               </React.Fragment>
             ))
           : null}
@@ -148,18 +149,18 @@ function CurrentList({
     <ul className="p-2">
       {fs.map((f) => (
         <li key={f}>
-          <button
+          <ButtonPrimitive
             onClick={() => onPickFolder(f)}
             className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
           >
             <Folder className="size-4 text-muted-foreground" />
             <span className="truncate">{f.replace(/\/$/, "")}</span>
-          </button>
+          </ButtonPrimitive>
         </li>
       ))}
       {ss.map((s) => (
         <li key={s}>
-          <button
+          <ButtonPrimitive
             onClick={() => onPickSecret(s)}
             className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent ${
               selected?.endsWith(`/${s}`) || selected === s ? "bg-accent font-medium" : ""
@@ -167,7 +168,7 @@ function CurrentList({
           >
             <FileKey className="size-4 text-muted-foreground" />
             <span className="truncate">{s}</span>
-          </button>
+          </ButtonPrimitive>
         </li>
       ))}
     </ul>

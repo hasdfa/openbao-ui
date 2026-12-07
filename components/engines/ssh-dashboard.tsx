@@ -1,15 +1,18 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Textarea } from "@cloudflare/kumo/components/input";
 import { Plus, Terminal, Trash2 } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/copy-button";
 import { QueryError } from "@/components/query-error";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError } from "@/lib/bao-client";
 import {
   useConfigureSshCa,
@@ -25,10 +28,10 @@ const errMsg = (e: unknown) =>
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex min-w-0 flex-col gap-2">
+    <Label className="flex min-w-0 flex-col items-stretch gap-2">
       <span className="text-sm font-medium leading-none">{label}</span>
       {children}
-    </label>
+    </Label>
   );
 }
 
@@ -56,7 +59,7 @@ function CaSection({ mount }: { mount: string }) {
   const configure = useConfigureSshCa(mount);
 
   return (
-    <section className="rounded-xl border p-4">
+    <LayerCard render={<section />} className="rounded-xl p-4 overflow-visible">
       <h3 className="mb-3 text-sm font-medium">Certificate authority</h3>
       {ca.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
@@ -78,7 +81,7 @@ function CaSection({ mount }: { mount: string }) {
           {configure.error ? <p role="alert" className="text-sm text-destructive">{errMsg(configure.error)}</p> : null}
         </div>
       )}
-    </section>
+    </LayerCard>
   );
 }
 
@@ -171,7 +174,7 @@ function SignSection({ mount }: { mount: string }) {
   const [error, setError] = React.useState<string | null>(null);
 
   return (
-    <section className="rounded-xl border p-4">
+    <LayerCard render={<section />} className="rounded-xl p-4 overflow-visible">
       <h3 className="mb-3 text-sm font-medium">Sign a public key</h3>
       <form
         className="flex flex-col gap-3"
@@ -189,13 +192,12 @@ function SignSection({ mount }: { mount: string }) {
         }}
       >
         <Field label="Role">
-          <select value={role} onChange={(e) => setRole(e.target.value)} className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <option value="">— select —</option>
-            {(roles.data ?? []).map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
+          <Select value={role} onValueChange={(value) => setRole(value)}
+            items={[{ value: "", label: "— select —" }, ...(roles.data ?? []).map((value) => ({ value, label: value }))]}
+          />
         </Field>
         <Field label="SSH public key">
-          <textarea
+          <Textarea
             value={pub}
             onChange={(e) => setPub(e.target.value)}
             placeholder="ssh-rsa AAAA… or ssh-ed25519 AAAA…"
@@ -216,6 +218,6 @@ function SignSection({ mount }: { mount: string }) {
           <pre className="max-h-40 overflow-auto rounded-md border bg-muted/50 p-2 text-xs">{signed}</pre>
         </div>
       ) : null}
-    </section>
+    </LayerCard>
   );
 }

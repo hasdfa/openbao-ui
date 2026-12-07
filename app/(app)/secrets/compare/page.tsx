@@ -1,15 +1,18 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
+import { Table } from "@cloudflare/kumo/components/table";
 import { ArrowLeft, Eye, EyeOff, GitCompare } from "lucide-react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { baoFetch, BaoError } from "@/lib/bao-client";
 import { useMounts } from "@/lib/kv";
 import { labelKey, useLabels } from "@/lib/labels";
@@ -117,8 +120,8 @@ export default function ComparePage() {
         className="mb-6"
       />
 
-      <form
-        className="mb-6 flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm"
+      <LayerCard render={<form />}
+        className="mb-6 flex flex-col gap-3 rounded-xl p-4 overflow-visible"
         onSubmit={(e) => {
           e.preventDefault();
           if (path.trim() && selected.length) setQuery({ mounts: selected, path: path.trim() });
@@ -128,18 +131,18 @@ export default function ComparePage() {
           <Label>Engines to compare</Label>
           <div className="flex flex-wrap gap-2">
             {kvMounts.map((m) => (
-              <label
+              <Label
                 key={m}
                 className={cn(
                   "flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-sm",
                   selected.includes(m) ? "border-primary bg-accent" : "text-muted-foreground",
                 )}
               >
-                <input type="checkbox" className="accent-[var(--color-primary)]" checked={selected.includes(m)} onChange={() => toggleMount(m)} />
+                <Checkbox aria-label={envName(m)} checked={selected.includes(m)} onCheckedChange={() => toggleMount(m)} />
                 <span title={m} className={labels?.[labelKey("environment", `${m}/`)]?.label ? "font-medium" : "font-mono"}>
                   {envName(m)}
                 </span>
-              </label>
+              </Label>
             ))}
           </div>
         </div>
@@ -150,14 +153,14 @@ export default function ComparePage() {
           </div>
           <Button type="submit" disabled={!path.trim() || !selected.length}>Compare</Button>
         </div>
-      </form>
+      </LayerCard>
 
       {compare.isError ? (
         <QueryError error={compare.error} what="secrets in the selected environments" />
       ) : compare.isFetching ? (
         <p className="text-sm text-muted-foreground">Comparing…</p>
       ) : query && cols.length ? (
-        <div className="overflow-hidden rounded-xl border">
+        <LayerCard className="overflow-hidden rounded-xl">
           <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-2">
             <span className="font-mono text-sm">{query.path}</span>
             <Button variant="ghost" size="sm" onClick={() => setShow((s) => !s)}>
@@ -165,12 +168,12 @@ export default function ComparePage() {
             </Button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/30 text-left text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Key</th>
+            <Table className="w-full text-sm">
+              <Table.Header className="bg-muted/30 text-left text-xs uppercase text-muted-foreground">
+                <Table.Row>
+                  <Table.Head className="px-3 py-2 font-medium">Key</Table.Head>
                   {cols.map((c) => (
-                    <th key={c.mount} className="px-3 py-2 font-medium">
+                    <Table.Head key={c.mount} className="px-3 py-2 font-medium">
                       <span className="normal-case">{envName(c.mount)}</span>
                       {labels?.[labelKey("environment", `${c.mount}/`)]?.label ? (
                         <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">
@@ -178,34 +181,34 @@ export default function ComparePage() {
                         </span>
                       ) : null}
                       {c.missing ? <span className="ml-1 text-[10px] text-amber-500">no secret</span> : null}
-                    </th>
+                    </Table.Head>
                   ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y">
+                </Table.Row>
+              </Table.Header>
+              <Table.Body className="divide-y">
                 {keys.length === 0 ? (
-                  <tr>
-                    <td colSpan={cols.length + 1} className="px-3 py-6 text-center text-muted-foreground">
+                  <Table.Row>
+                    <Table.Cell colSpan={cols.length + 1} className="px-3 py-6 text-center text-muted-foreground">
                       No keys found at this path in the selected engines.
-                    </td>
-                  </tr>
+                    </Table.Cell>
+                  </Table.Row>
                 ) : (
                   keys.map((key) => {
                     const differs = rowDiffers(key);
                     return (
-                      <tr key={key}>
-                        <td className="px-3 py-2 align-top font-mono font-medium">
+                      <Table.Row key={key}>
+                        <Table.Cell className="px-3 py-2 align-top font-mono font-medium">
                           {key}
                           {differs ? (
                             <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-normal text-amber-600">
                               differs
                             </span>
                           ) : null}
-                        </td>
+                        </Table.Cell>
                         {cols.map((c) => {
                           const has = c.data && key in c.data;
                           return (
-                            <td key={c.mount} className="px-3 py-2 align-top">
+                            <Table.Cell key={c.mount} className="px-3 py-2 align-top">
                               {has ? (
                                 <span className="font-mono text-muted-foreground">
                                   {show ? display(c.data![key]) : "••••••••"}
@@ -213,17 +216,17 @@ export default function ComparePage() {
                               ) : (
                                 <span className="text-muted-foreground/40">—</span>
                               )}
-                            </td>
+                            </Table.Cell>
                           );
                         })}
-                      </tr>
+                      </Table.Row>
                     );
                   })
                 )}
-              </tbody>
-            </table>
+              </Table.Body>
+            </Table>
           </div>
-        </div>
+        </LayerCard>
       ) : query ? (
         <p className="text-sm text-muted-foreground">No data.</p>
       ) : null}

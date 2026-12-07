@@ -1,6 +1,5 @@
 import * as React from "react";
-
-import { cn } from "@/lib/utils";
+import { Empty } from "@cloudflare/kumo/components/empty";
 
 export function EmptyState({
   icon: Icon,
@@ -16,22 +15,6 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center gap-2 px-6 py-14 text-center",
-        className,
-      )}
-    >
-      {Icon ? (
-        <div className="mb-2 flex size-12 items-center justify-center rounded-2xl border bg-muted/50 text-muted-foreground">
-          <Icon className="size-5" />
-        </div>
-      ) : null}
-      <p className="text-sm font-medium">{title}</p>
-      {description ? (
-        <p className="max-w-sm text-sm text-muted-foreground">{description}</p>
-      ) : null}
-      {action ? <div className="mt-2">{action}</div> : null}
-    </div>
+    <Empty title={title} description={description} icon={Icon && <Icon className="size-5" />} contents={action} className={className} />
   );
 }

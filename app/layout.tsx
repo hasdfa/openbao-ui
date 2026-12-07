@@ -7,7 +7,7 @@ import { hardenedTransport, integrationOrigin } from "@/lib/transport";
 
 // Inline script (run before paint) that applies the saved theme — treats a
 // missing or "system" preference as the OS preference — to avoid a flash.
-const themeInitScript = `(function(){try{var t=localStorage.getItem('theme');var d=t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
+const themeInitScript = `(function(){try{var t=localStorage.getItem('theme');var d=t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);document.documentElement.dataset.mode=d?'dark':'light';}catch(e){}})();`;
 
 // OpenBao brand typography: DM Sans for text, DM Mono for code/paths.
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans" });

@@ -1,14 +1,18 @@
 "use client";
 
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
+import { Radio } from "@cloudflare/kumo/components/radio";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Plus, Trash2, X } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCancel, DialogHeader } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useAccessRoles } from "@/lib/access-roles";
 import { baoFetch, BaoError } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
@@ -30,9 +34,6 @@ const GOOGLE_DISCOVERY = "https://accounts.google.com";
 
 const errMsg = (e: unknown) =>
   e instanceof BaoError ? e.errors.join(", ") : e instanceof Error ? e.message : "Something went wrong";
-
-const selectClass =
-  "h-9 w-full rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function GoogleOidcWizard({
   onClose,
@@ -250,38 +251,15 @@ export function GoogleOidcWizard({
         </section>
 
         <section className="flex flex-col gap-3">
-          <h3 className="text-sm font-medium">Who can join</h3>
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="radio"
-              name="who"
-              className="mt-1"
-              checked={!restrict}
-              disabled={domainRoles.some((r) => r.domain.trim())}
-              onChange={() => setRestrict(false)}
-            />
-            <span>
-              Anyone with a Google account
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                Includes personal Gmail.
-              </span>
-            </span>
-          </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="radio"
-              name="who"
-              className="mt-1"
-              checked={restrict}
-              onChange={() => setRestrict(true)}
-            />
-            <span>
-              Only these email domains
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                Unknown domains are rejected.
-              </span>
-            </span>
-          </label>
+          <Radio.Group
+            legend="Who can join"
+            name="who"
+            value={restrict ? "domains" : "anyone"}
+            onValueChange={(value) => setRestrict(value === "domains")}
+          >
+            <Radio.Item value="anyone" label="Anyone with a Google account" description="Includes personal Gmail." disabled={domainRoles.some((r) => r.domain.trim())} />
+            <Radio.Item value="domains" label="Only these email domains" description="Unknown domains are rejected." />
+          </Radio.Group>
           {restrict ? (
             <DomainChips
               domains={domains}
@@ -379,10 +357,7 @@ export function GoogleOidcWizard({
           </div>
         </Disclosure>
 
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)} />
-          Make Google the default sign-in method
-        </label>
+        <Checkbox label="Make Google the default sign-in method" checked={makeDefault} onCheckedChange={setMakeDefault} />
 
         {step ? <p className="text-sm text-muted-foreground">{step}</p> : null}
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
@@ -410,14 +385,9 @@ function RoleSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={selectClass}>
-      <option value={DEFAULT_POLICY}>No extra role (default policy)</option>
-      {roles.map((name) => (
-        <option key={name} value={name}>
-          {name}
-        </option>
-      ))}
-    </select>
+    <Select id={id} value={value} onValueChange={(value) => onChange(value)} className="w-full"
+      items={[{ value: DEFAULT_POLICY, label: "No extra role (default policy)" }, ...roles.map((value) => ({ value, label: value }))]}
+    />
   );
 }
 
@@ -453,17 +423,17 @@ function DomainChips({
             className="inline-flex items-center gap-1 rounded-md border bg-card px-2 py-0.5 font-mono text-xs"
           >
             {domain}
-            <button
+            <ButtonPrimitive
               type="button"
               aria-label={`Remove ${domain}`}
               className="text-muted-foreground hover:text-foreground"
               onClick={() => onChange(domains.filter((d) => d !== domain))}
             >
               <X className="size-3.5" />
-            </button>
+            </ButtonPrimitive>
           </span>
         ))}
-        <input
+        <Input
           aria-label="Add email domain"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

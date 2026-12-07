@@ -1,8 +1,13 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Textarea } from "@cloudflare/kumo/components/input";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { KeyRound, Plus, RotateCcw } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryError } from "@/components/query-error";
 import { CopyButton } from "@/components/copy-button";
@@ -10,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BaoError } from "@/lib/bao-client";
 import { fromBase64, toBase64 } from "@/lib/encoding";
@@ -69,7 +73,7 @@ export function TransitDashboard({ mount }: { mount: string }) {
             <ul>
               {(keys.data ?? []).map((k) => (
                 <li key={k}>
-                  <button
+                  <ButtonPrimitive
                     onClick={() => setSelected(k)}
                     className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent ${
                       selected === k ? "bg-accent font-medium" : ""
@@ -77,7 +81,7 @@ export function TransitDashboard({ mount }: { mount: string }) {
                   >
                     <KeyRound className="size-4 text-muted-foreground" />
                     <span className="truncate font-mono">{k}</span>
-                  </button>
+                  </ButtonPrimitive>
                 </li>
               ))}
             </ul>
@@ -166,7 +170,7 @@ function CryptoTool({ mount, name }: { mount: string; name: string }) {
   const [err, setErr] = React.useState<string | null>(null);
 
   return (
-    <div className="rounded-xl border p-4">
+    <LayerCard className="rounded-xl p-4 overflow-visible">
       <h3 className="mb-3 text-sm font-medium">Encrypt / Decrypt</h3>
       <Tabs defaultValue="encrypt">
         <TabsList className="max-w-xs">
@@ -176,7 +180,7 @@ function CryptoTool({ mount, name }: { mount: string; name: string }) {
 
         <TabsContent value="encrypt" className="mt-3 flex flex-col gap-3">
           <Label>Plaintext</Label>
-          <textarea
+          <Textarea
             value={plain}
             onChange={(e) => setPlain(e.target.value)}
             placeholder="type any text…"
@@ -207,7 +211,7 @@ function CryptoTool({ mount, name }: { mount: string; name: string }) {
 
         <TabsContent value="decrypt" className="mt-3 flex flex-col gap-3">
           <Label>Ciphertext</Label>
-          <textarea
+          <Textarea
             value={cipher}
             onChange={(e) => setCipher(e.target.value)}
             placeholder="vault:v1:…"
@@ -237,7 +241,7 @@ function CryptoTool({ mount, name }: { mount: string; name: string }) {
         </TabsContent>
       </Tabs>
       {err ? <p className="mt-2 text-sm text-destructive">{err}</p> : null}
-    </div>
+    </LayerCard>
   );
 }
 
@@ -278,16 +282,12 @@ function CreateKeyDialog({
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="transit-type">Type</Label>
-          <select
+          <Select
             id="transit-type"
             value={type}
-            onChange={(e) => setType(e.target.value)}
-            className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {KEY_TYPES.map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
+            onValueChange={(value) => setType(value)}
+            items={KEY_TYPES.map((value) => ({ value, label: value }))}
+          />
         </div>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <div className="flex justify-end gap-2">

@@ -1,5 +1,8 @@
 "use client";
 
+import { Meter } from "@cloudflare/kumo/primitives/meter";
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, Circle, Rocket, X } from "lucide-react";
 import Link from "next/link";
@@ -115,7 +118,7 @@ export function GettingStarted() {
   if (doneCount === steps.length) return null; // nothing left to guide
 
   return (
-    <div className="mb-6 overflow-hidden rounded-xl border border-primary/30 bg-card shadow-sm">
+    <LayerCard className="mb-6 overflow-hidden rounded-xl border-primary/30">
       <div className="flex items-start justify-between gap-4 border-b bg-primary/5 px-5 py-4">
         <div className="flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -128,7 +131,7 @@ export function GettingStarted() {
             </div>
           </div>
         </div>
-        <button
+        <ButtonPrimitive
           type="button"
           onClick={() => setOnboarding.mutate({ dismissed: true })}
           className="text-muted-foreground hover:text-foreground"
@@ -136,15 +139,14 @@ export function GettingStarted() {
           title="Dismiss"
         >
           <X className="size-4" />
-        </button>
+        </ButtonPrimitive>
       </div>
 
-      <div className="h-1 w-full bg-muted">
-        <div
-          className="h-full bg-primary transition-all"
-          style={{ width: `${(doneCount / steps.length) * 100}%` }}
-        />
-      </div>
+      <Meter.Root value={doneCount} max={steps.length} aria-label="Getting started">
+        <Meter.Track className="h-1 w-full bg-muted">
+          <Meter.Indicator className="h-full bg-primary transition-[width]" />
+        </Meter.Track>
+      </Meter.Root>
 
       <ul className="divide-y">
         {steps.map((s) => (
@@ -172,6 +174,6 @@ export function GettingStarted() {
           </li>
         ))}
       </ul>
-    </div>
+    </LayerCard>
   );
 }

@@ -1,13 +1,15 @@
 "use client";
 
+import { Textarea } from "@cloudflare/kumo/components/input";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { FileText, Plus } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { DetailPane, ListDetail, ListPane } from "@/components/list-detail";
 import { BaoError } from "@/lib/bao-client";
 import {
@@ -126,7 +128,7 @@ export default function PoliciesPage() {
               .filter((n) => n.toLowerCase().includes(q.trim().toLowerCase()))
               .map((n) => (
               <li key={n}>
-                <button
+                <ButtonPrimitive
                   onClick={() => guard(() => openExisting(n))}
                   className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent ${
                     selected === n && !creating ? "bg-accent font-medium" : ""
@@ -134,7 +136,7 @@ export default function PoliciesPage() {
                 >
                   <FileText className="size-4 shrink-0 text-muted-foreground" />
                   <span className="truncate font-mono">{n}</span>
-                </button>
+                </ButtonPrimitive>
               </li>
             ))}
           </ul>
@@ -181,7 +183,7 @@ export default function PoliciesPage() {
                   <Skeleton className="min-h-40 flex-1" />
                 )
               ) : (
-              <textarea
+              <Textarea
                 id="pol-body"
                 value={body}
                 readOnly={readOnly}

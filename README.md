@@ -1,9 +1,8 @@
 # OpenBao UI
 
 A modern, simple UI for [OpenBao](https://openbao.org) — Infisical-style UX,
-built with **Next.js**, **Tailwind CSS**, and **[coss ui](https://coss.com/ui/docs)**
-(copy-paste components on Base UI). The UI and OpenBao ship in a **single Docker
-image**.
+built with **Next.js**, **Tailwind CSS**, and **[Kumo UI](https://kumo-ui.com/)**.
+The UI and OpenBao ship in a **single Docker image**.
 
 ## Screenshots
 
@@ -31,7 +30,7 @@ the same image, reachable only on loopback:
 ```
                  ┌───────────────────────── single Docker image ─────────────────────────┐
    browser  ───► │  Next.js (:3000)                                                         │
-                 │   ├── /ui2/*      → React pages (coss ui — this app)                      │
+                 │   ├── /ui2/*      → React pages (Kumo UI — this app)                      │
                  │   ├── /ui2/api/*  → BFF route handlers (auth, session)                    │
                  │   ├── /ui/*       → rewrite/proxy ─────────►  OpenBao stock UI            │
                  │   └── /v1/*       → rewrite/proxy ─────────►  OpenBao (127.0.0.1:8200)    │
@@ -280,15 +279,10 @@ it**, so picking a tag picks the OpenBao inside:
   the PR. A retry verifies and reuses the branch. Pushes to `main` also
   publish `:latest` and the current version tags.
 
-## coss ui
+## UI components
 
-Components live in `components/ui/*`. The coss registry is configured in
-`components.json` (`@coss`), so real coss/Base-UI components can be pulled in via
-the shadcn CLI as the UI grows:
-
-```bash
-npx shadcn@latest add @coss/<component>
-```
+The application uses Cloudflare Kumo. Shared OpenBao components live in
+`components/ui/`. The light and dark color tokens are in `app/globals.css`.
 
 ## Features
 

@@ -1,8 +1,12 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
 import { ScrollText, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/copy-button";
 import { QueryError } from "@/components/query-error";
@@ -10,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BaoError } from "@/lib/bao-client";
 import {
@@ -30,10 +33,10 @@ const errMsg = (e: unknown) =>
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex min-w-0 flex-col gap-2">
+    <Label className="flex min-w-0 flex-col items-stretch gap-2">
       <span className="text-sm font-medium leading-none">{label}</span>
       {children}
-    </label>
+    </Label>
   );
 }
 
@@ -123,7 +126,7 @@ function Issuers({ mount }: { mount: string }) {
       {hasIssuers ? (
         <Disclosure label="Generate another root CA">{rootForm}</Disclosure>
       ) : (
-        <div className="rounded-xl border p-4">{rootForm}</div>
+        <LayerCard className="rounded-xl p-4 overflow-visible">{rootForm}</LayerCard>
       )}
     </div>
   );
@@ -190,12 +193,8 @@ function Roles({ mount }: { mount: string }) {
             <Field label="Allowed domains (comma-separated)"><Input value={domains} onChange={(e) => setDomains(e.target.value)} className="font-mono" placeholder="example.com" /></Field>
             <Field label="Max TTL"><Input value={maxTtl} onChange={(e) => setMaxTtl(e.target.value)} /></Field>
             <div className="flex gap-6 text-sm">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={subdomains} onChange={(e) => setSubdomains(e.target.checked)} /> Allow subdomains
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={anyName} onChange={(e) => setAnyName(e.target.checked)} /> Allow any name
-              </label>
+              <Checkbox label="Allow subdomains" checked={subdomains} onCheckedChange={setSubdomains} />
+              <Checkbox label="Allow any name" checked={anyName} onCheckedChange={setAnyName} />
             </div>
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">
@@ -232,8 +231,8 @@ function Issue({ mount }: { mount: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <form
-        className="flex flex-col gap-3 rounded-xl border p-4"
+      <LayerCard render={<form />}
+        className="flex flex-col gap-3 rounded-xl p-4 overflow-visible"
         onSubmit={async (e) => {
           e.preventDefault();
           setError(null);
@@ -249,10 +248,9 @@ function Issue({ mount }: { mount: string }) {
       >
         <h3 className="text-sm font-medium">Issue a certificate</h3>
         <Field label="Role">
-          <select value={role} onChange={(e) => setRole(e.target.value)} className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <option value="">— select —</option>
-            {(roles.data ?? []).map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
+          <Select value={role} onValueChange={(value) => setRole(value)}
+            items={[{ value: "", label: "— select —" }, ...(roles.data ?? []).map((value) => ({ value, label: value }))]}
+          />
         </Field>
         <Field label="Common name"><Input value={cn} onChange={(e) => setCn(e.target.value)} placeholder="app.example.com" /></Field>
         <Field label="TTL"><Input value={ttl} onChange={(e) => setTtl(e.target.value)} /></Field>
@@ -260,10 +258,10 @@ function Issue({ mount }: { mount: string }) {
         <Button type="submit" size="sm" className="self-start" disabled={issue.isPending}>
           {issue.isPending ? "Issuing…" : "Issue certificate"}
         </Button>
-      </form>
+      </LayerCard>
 
       {result ? (
-        <div className="flex flex-col gap-3 rounded-xl border p-4">
+        <LayerCard className="flex flex-col gap-3 rounded-xl p-4 overflow-visible">
           <div className="text-sm">
             <span className="text-muted-foreground">Serial: </span>
             <span className="font-mono">{result.serial_number}</span>
@@ -271,11 +269,11 @@ function Issue({ mount }: { mount: string }) {
           <CertBlock label="Certificate" value={result.certificate} />
           <CertBlock label="Private key" value={result.private_key} />
           <p className="text-xs text-muted-foreground">The private key is shown once — copy it now.</p>
-        </div>
+        </LayerCard>
       ) : null}
 
       {certs.data?.length ? (
-        <div className="rounded-xl border p-4">
+        <LayerCard className="rounded-xl p-4 overflow-visible">
           <h3 className="mb-2 text-sm font-medium">Issued certificates</h3>
           {certs.data.map((serial) => (
             <div key={serial} className="flex items-center justify-between gap-3 border-t py-2 text-sm">
@@ -283,7 +281,7 @@ function Issue({ mount }: { mount: string }) {
               <Button size="sm" variant="outline" onClick={() => { revoke.reset(); setRevoking(serial); }}>Revoke</Button>
             </div>
           ))}
-        </div>
+        </LayerCard>
       ) : null}
       <ConfirmDialog
         open={!!revoking}

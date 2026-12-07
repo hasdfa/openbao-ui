@@ -1,5 +1,6 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { ExternalLink } from "lucide-react";
 
 import { Logo } from "@/components/logo";
@@ -18,7 +19,7 @@ export default function AboutPage() {
 
   return (
     <div className="max-w-2xl px-4 py-6 md:px-8">
-      <div className="rounded-xl border p-8">
+      <LayerCard className="rounded-xl p-8 overflow-visible">
         <Logo variant="vertical" className="mx-auto mb-6 h-24 w-auto" />
         <dl className="mx-auto grid max-w-sm grid-cols-2 gap-y-2 text-sm">
           <dt className="text-muted-foreground">OpenBao</dt>
@@ -48,7 +49,7 @@ export default function AboutPage() {
             </a>
           ))}
         </div>
-      </div>
+      </LayerCard>
     </div>
   );
 }

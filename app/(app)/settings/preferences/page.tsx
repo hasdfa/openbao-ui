@@ -1,10 +1,14 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { Monitor, Moon, Sun } from "lucide-react";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
 import { ThemePref, useTheme } from "@/components/theme";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { usePreferences } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 import { EDITOR_MODES } from "@/components/kv/kv-fields";
@@ -27,27 +31,27 @@ function Toggle({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="flex items-start justify-between gap-4">
+    <Label className="flex items-start justify-between gap-4">
       <span>
         <span className="block text-sm font-medium">{label}</span>
         <span className="block text-sm text-muted-foreground">{description}</span>
       </span>
-      <input
-        type="checkbox"
+      <Checkbox
+        aria-label={label}
         checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
+        onCheckedChange={onChange}
         className="mt-1 size-4 shrink-0"
       />
-    </label>
+    </Label>
   );
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border p-6">
+    <LayerCard render={<section />} className="rounded-xl p-6 overflow-visible">
       <h2 className="mb-4 text-sm font-medium">{title}</h2>
       <div className="flex flex-col gap-4">{children}</div>
-    </section>
+    </LayerCard>
   );
 }
 
@@ -74,7 +78,7 @@ export default function PreferencesPage() {
         </p>
         <div className="grid grid-cols-3 gap-3">
           {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
-            <button
+            <ButtonPrimitive
               key={value}
               onClick={() => setTheme(value)}
               className={cn(
@@ -84,7 +88,7 @@ export default function PreferencesPage() {
             >
               <Icon className="size-5" />
               {label}
-            </button>
+            </ButtonPrimitive>
           ))}
         </div>
       </Section>
@@ -105,7 +109,7 @@ export default function PreferencesPage() {
           </span>
           <div className="flex max-w-full flex-wrap gap-1 rounded-md border p-0.5">
             {EDITOR_MODES.map((m) => (
-              <button
+              <ButtonPrimitive
                 key={m.value}
                 type="button"
                 aria-pressed={prefs.editorMode === m.value}
@@ -116,7 +120,7 @@ export default function PreferencesPage() {
                 )}
               >
                 {m.label}
-              </button>
+              </ButtonPrimitive>
             ))}
           </div>
         </div>
@@ -125,31 +129,21 @@ export default function PreferencesPage() {
       <Section title="Notifications & refresh">
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor="toast-duration" className="flex-1">Toast duration</Label>
-          <select
-            id="toast-duration"
+          <Select
+            id="toast-duration" className="w-auto"
             value={prefs.toastDurationMs}
-            onChange={(e) => setPref("toastDurationMs", Number(e.target.value))}
-            className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value={2000}>2 seconds</option>
-            <option value={4000}>4 seconds</option>
-            <option value={6000}>6 seconds</option>
-            <option value={10000}>10 seconds</option>
-          </select>
+            onValueChange={(value) => setPref("toastDurationMs", value)}
+            items={[2000, 4000, 6000, 10000].map((value) => ({ value, label: `${value / 1000} seconds` }))}
+          />
         </div>
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor="audit-refresh" className="flex-1">Audit log refresh</Label>
-          <select
-            id="audit-refresh"
+          <Select
+            id="audit-refresh" className="w-auto"
             value={prefs.auditRefreshMs}
-            onChange={(e) => setPref("auditRefreshMs", Number(e.target.value))}
-            className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value={5000}>Every 5s</option>
-            <option value={10000}>Every 10s</option>
-            <option value={30000}>Every 30s</option>
-            <option value={0}>Off</option>
-          </select>
+            onValueChange={(value) => setPref("auditRefreshMs", value)}
+            items={[5000, 10000, 30000, 0].map((value) => ({ value, label: value ? `Every ${value / 1000}s` : "Off" }))}
+          />
         </div>
       </Section>
 

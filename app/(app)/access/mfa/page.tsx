@@ -1,8 +1,10 @@
 "use client";
 
+import { Label } from "@cloudflare/kumo/components/label";
 import { Plus, ShieldCheck, Trash2 } from "lucide-react";
 import * as React from "react";
 
+import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryError } from "@/components/query-error";
 import { CopyButton } from "@/components/copy-button";
@@ -34,10 +36,10 @@ export default function MfaPage() {
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex min-w-0 flex-col gap-2">
+    <Label className="flex min-w-0 flex-col items-stretch gap-2">
       <span className="text-sm font-medium leading-none">{label}</span>
       {children}
-    </label>
+    </Label>
   );
 }
 
@@ -208,20 +210,14 @@ function Enforcements() {
           >
             <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} className="font-mono" autoFocus /></Field>
             <Field label="MFA method">
-              <select value={methodId} onChange={(e) => setMethodId(e.target.value)} className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="">— select —</option>
-                {(methods.data ?? []).map((mth) => (
-                  <option key={mth.id} value={mth.id}>{mth.issuer || "TOTP"} ({mth.id.slice(0, 8)}…)</option>
-                ))}
-              </select>
+              <Select value={methodId} onValueChange={(value) => setMethodId(value)}
+                items={[{ value: "", label: "— select —" }, ...(methods.data ?? []).map((m) => ({ value: m.id, label: `${m.issuer || "TOTP"} (${m.id.slice(0, 8)}…)` }))]}
+              />
             </Field>
             <Field label="Apply to auth mount (accessor)">
-              <select value={accessor} onChange={(e) => setAccessor(e.target.value)} className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="">— select —</option>
-                {(auth.data ?? []).filter((a) => a.path !== "token/").map((a) => (
-                  <option key={a.path} value={a.accessor}>{a.path} ({a.type})</option>
-                ))}
-              </select>
+              <Select value={accessor} onValueChange={(value) => setAccessor(value)}
+                items={[{ value: "", label: "— select —" }, ...(auth.data ?? []).flatMap((a) => a.path !== "token/" && a.accessor ? [{ value: a.accessor, label: `${a.path} (${a.type})` }] : [])]}
+              />
             </Field>
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">

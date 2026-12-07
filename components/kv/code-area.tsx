@@ -1,5 +1,6 @@
 "use client";
 
+import { Textarea } from "@cloudflare/kumo/components/input";
 import * as React from "react";
 
 import { tokenize, type SecretFormat, type TokenKind } from "@/lib/secret-formats";
@@ -79,7 +80,7 @@ export function CodeArea({
           {/* a trailing newline needs a line to land on, or the last row desyncs */}
           {"\n"}
         </pre>
-        <textarea
+        <Textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onScroll={sync}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, ChevronRight, Package } from "lucide-react";
+import { ChevronDown, ChevronRight, Package } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
@@ -133,9 +133,7 @@ export function KvScopeBar({
                             {p.project}
                           </span>
                         ) : null}
-                        {p.project === projectSeg ? (
-                          <Check className="size-3.5 shrink-0 text-primary" />
-                        ) : null}
+
                       </MenuItem>
                     ))}
                   </>
@@ -193,9 +191,7 @@ export function KvScopeBar({
                         {env.name}
                       </span>
                       <PresenceNote presence={p} />
-                      {env.mount === mount ? (
-                        <Check className="size-3.5 shrink-0 text-primary" />
-                      ) : null}
+
                     </MenuItem>
                   );
                 })}

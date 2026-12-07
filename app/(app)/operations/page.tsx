@@ -1,5 +1,6 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Lock, RotateCcw, Server, Unlock } from "lucide-react";
 import * as React from "react";
 
@@ -17,11 +18,11 @@ import {
 
 function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
   return (
-    <div className="rounded-xl border p-5">
+    <LayerCard className="rounded-xl p-5 overflow-visible">
       <div className="mb-1 text-sm font-medium text-muted-foreground">{label}</div>
       <div className="text-2xl font-semibold">{value}</div>
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-    </div>
+    </LayerCard>
   );
 }
 
@@ -95,7 +96,7 @@ export default function StatusPage() {
       ) : null}
 
       {/* maintenance actions */}
-      <div className="mt-6 rounded-xl border p-5">
+      <LayerCard className="mt-6 rounded-xl p-5 overflow-visible">
         <h2 className="mb-1 text-sm font-medium">Maintenance</h2>
         <p className="mb-4 text-sm text-muted-foreground">
           Operator actions on the running instance.
@@ -108,7 +109,7 @@ export default function StatusPage() {
             <Lock /> Seal OpenBao
           </Button>
         </div>
-      </div>
+      </LayerCard>
 
       <ConfirmDialog
         open={confirmRotate}

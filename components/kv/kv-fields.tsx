@@ -1,5 +1,7 @@
 "use client";
 
+import { Textarea } from "@cloudflare/kumo/components/input";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 
@@ -206,7 +208,7 @@ export const KvKeyValueEditor = React.forwardRef<
           className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs"
         >
           {EDITOR_MODES.map((m) => (
-            <button
+            <ButtonPrimitive
               key={m.value}
               type="button"
               role="radio"
@@ -220,7 +222,7 @@ export const KvKeyValueEditor = React.forwardRef<
               )}
             >
               {m.label}
-            </button>
+            </ButtonPrimitive>
           ))}
         </div>
       </div>
@@ -260,7 +262,7 @@ export const KvKeyValueEditor = React.forwardRef<
               />
               {/* A textarea, not an input: inputs strip line breaks, which
                   silently flattened pasted certificates and private keys. */}
-              <textarea
+              <Textarea
                 placeholder="value"
                 value={row.value}
                 rows={1}

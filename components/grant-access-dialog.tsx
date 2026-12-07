@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { EnvScopePicker, Segmented } from "@/components/env-selector";
 import { PathPicker } from "@/components/path-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { type AccessLevel } from "@/lib/access-policy";
 import {
   previewPolicy,

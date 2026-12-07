@@ -1,15 +1,19 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
+import { Table } from "@cloudflare/kumo/components/table";
 import { KeyRound, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCancel, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError } from "@/lib/bao-client";
 import {
   TokenInfo,
@@ -67,37 +71,37 @@ export default function TokensPage() {
       ) : tokens.isError ? (
         <p className="text-sm text-destructive">{errMsg(tokens.error)}</p>
       ) : (
-        <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-          <table className="w-full text-sm">
-            <thead className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Display name</th>
-                <th className="px-4 py-2.5 font-medium">Policies</th>
-                <th className="px-4 py-2.5 font-medium">TTL</th>
-                <th className="px-4 py-2.5 font-medium">Accessor</th>
-                <th className="px-4 py-2.5"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
+        <LayerCard className="overflow-hidden rounded-xl">
+          <Table className="w-full text-sm">
+            <Table.Header className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <Table.Row>
+                <Table.Head className="px-4 py-2.5 font-medium">Display name</Table.Head>
+                <Table.Head className="px-4 py-2.5 font-medium">Policies</Table.Head>
+                <Table.Head className="px-4 py-2.5 font-medium">TTL</Table.Head>
+                <Table.Head className="px-4 py-2.5 font-medium">Accessor</Table.Head>
+                <Table.Head className="px-4 py-2.5"></Table.Head>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body className="divide-y">
               {shown.map((t) => (
-                <tr key={t.accessor} className="transition-colors hover:bg-muted/40">
-                  <td className="px-4 py-2.5 font-medium">
+                <Table.Row key={t.accessor} className="transition-colors hover:bg-muted/40">
+                  <Table.Cell className="px-4 py-2.5 font-medium">
                     {t.display_name || "—"}
-                  </td>
-                  <td className="px-4 py-2.5">
+                  </Table.Cell>
+                  <Table.Cell className="px-4 py-2.5">
                     <div className="flex flex-wrap gap-1">
                       {t.policies.map((p) => (
                         <Badge key={p}>{p}</Badge>
                       ))}
                     </div>
-                  </td>
-                  <td className="px-4 py-2.5 tabular-nums text-muted-foreground">
+                  </Table.Cell>
+                  <Table.Cell className="px-4 py-2.5 tabular-nums text-muted-foreground">
                     {fmtTtl(t.ttl)}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
+                  </Table.Cell>
+                  <Table.Cell className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
                     {t.accessor.slice(0, 10)}…
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
+                  </Table.Cell>
+                  <Table.Cell className="px-4 py-2.5 text-right">
                     <Button
                       variant="ghost"
                       size="icon"
@@ -106,22 +110,22 @@ export default function TokensPage() {
                     >
                       <Trash2 />
                     </Button>
-                  </td>
-                </tr>
+                  </Table.Cell>
+                </Table.Row>
               ))}
               {tokens.data && shown.length === 0 ? (
-                <tr>
-                  <td
+                <Table.Row>
+                  <Table.Cell
                     colSpan={5}
                     className="px-4 py-10 text-center text-muted-foreground"
                   >
                     {needle ? "No tokens match this filter." : "No tokens found."}
-                  </td>
-                </tr>
+                  </Table.Cell>
+                </Table.Row>
               ) : null}
-            </tbody>
-          </table>
-        </div>
+            </Table.Body>
+          </Table>
+        </LayerCard>
       )}
 
       {creating ? (
@@ -237,38 +241,17 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="t-role">Role (optional)</Label>
-              <select
+              <Select
                 id="t-role"
                 value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="">— none —</option>
-                {(roles.data ?? []).map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(value) => setRole(value)}
+                items={[{ value: "", label: "— none —" }, ...(roles.data ?? []).map((value) => ({ value, label: value }))]}
+              />
             </div>
           </div>
           <div className="flex gap-6 text-sm">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={renewable}
-                onChange={(e) => setRenewable(e.target.checked)}
-              />
-              Renewable
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={noParent}
-                onChange={(e) => setNoParent(e.target.checked)}
-              />
-              Orphan (no parent)
-            </label>
+            <Checkbox label="Renewable" checked={renewable} onCheckedChange={setRenewable} />
+            <Checkbox label="Orphan (no parent)" checked={noParent} onCheckedChange={setNoParent} />
           </div>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           <div className="flex justify-end gap-2">

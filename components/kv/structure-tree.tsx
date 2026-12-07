@@ -1,5 +1,8 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Table } from "@cloudflare/kumo/components/table";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { ChevronRight, Eye, EyeOff, FileKey2, Folder, Lock, Pencil, Plus } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
@@ -50,9 +53,9 @@ export function StructureTree({
     );
   }
   return (
-    <div className="overflow-hidden rounded-xl border">
+    <LayerCard className="overflow-hidden rounded-xl">
       <Children envs={envs} rel="" depth={0} show={show} />
-    </div>
+    </LayerCard>
   );
 }
 
@@ -175,13 +178,13 @@ function Children({
           <p className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground" style={indent}>
             Couldn’t list {errored.size} of {envs.length} environment
             {envs.length === 1 ? "" : "s"}.
-            <button
+            <ButtonPrimitive
               type="button"
               onClick={() => qc.invalidateQueries({ queryKey: ["kv-list"] })}
               className="text-primary hover:underline"
             >
               retry
-            </button>
+            </ButtonPrimitive>
           </p>
         ) : forbidden.size > 0 ? (
           <p
@@ -233,14 +236,14 @@ function Children({
             );
           })}
           {keys.length > limit ? (
-            <button
+            <ButtonPrimitive
               type="button"
               onClick={() => setLimit((n) => n + PAGE)}
               className="w-full px-3 py-2 text-left text-xs text-primary hover:bg-accent/50"
               style={indent}
             >
               Show {Math.min(PAGE, keys.length - limit)} more… ({keys.length - limit} hidden)
-            </button>
+            </ButtonPrimitive>
           ) : null}
         </>
       )}
@@ -307,7 +310,7 @@ function Row({
   children?: React.ReactNode;
 }) {
   return (
-    <button
+    <ButtonPrimitive
       type="button"
       onClick={onToggle}
       className="flex w-full items-center gap-1.5 border-b py-2 pr-3 text-sm last:border-b-0 hover:bg-accent/40"
@@ -325,7 +328,7 @@ function Row({
         <span className="shrink-0 font-mono text-xs text-muted-foreground">{hint}</span>
       ) : null}
       {children}
-    </button>
+    </ButtonPrimitive>
   );
 }
 
@@ -424,7 +427,7 @@ function ValueCell({
   return (
     <span className="inline-flex items-start gap-1.5">
       <span className="break-all">{shown ? value : "••••••••"}</span>
-      <button
+      <ButtonPrimitive
         type="button"
         onClick={() => setShown((s) => !s)}
         title={shown ? "Hide value" : "Reveal value"}
@@ -433,7 +436,7 @@ function ValueCell({
         className="-my-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       >
         {shown ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-      </button>
+      </ButtonPrimitive>
     </span>
   );
 }
@@ -491,14 +494,14 @@ function SecretMatrix({
       ))}
 
       <div className="overflow-x-auto rounded-lg border bg-card">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40 text-left text-xs">
-            <tr>
-              <th className="px-3 py-2 align-bottom font-medium text-muted-foreground">
+        <Table className="w-full text-sm">
+          <Table.Header className="bg-muted/40 text-left text-xs">
+            <Table.Row>
+              <Table.Head className="px-3 py-2 align-bottom font-medium text-muted-foreground">
                 Field
-              </th>
+              </Table.Head>
               {envs.map((e) => (
-                <th key={e.mount} className="px-3 py-2 align-bottom font-medium">
+                <Table.Head key={e.mount} className="px-3 py-2 align-bottom font-medium">
                   <div className="flex items-center gap-1.5">
                     <ColorDot color={e.color} className="size-2 shrink-0" />
                     <span className="truncate" title={e.mount}>{e.name}</span>
@@ -511,14 +514,14 @@ function SecretMatrix({
                       onRetry={() => qc.invalidateQueries({ queryKey: ["kv-secret"] })}
                     />
                   </div>
-                </th>
+                </Table.Head>
               ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y">
+            </Table.Row>
+          </Table.Header>
+          <Table.Body className="divide-y">
             {keys.length === 0 ? (
-              <tr>
-                <td
+              <Table.Row>
+                <Table.Cell
                   colSpan={envs.length + 1}
                   className="px-3 py-4 text-center text-xs text-muted-foreground"
                 >
@@ -527,8 +530,8 @@ function SecretMatrix({
                     : anyExists
                       ? "This secret has no fields."
                       : "Not set in any selected environment — use a column's action."}
-                </td>
-              </tr>
+                </Table.Cell>
+              </Table.Row>
             ) : (
               keys.map((k) => {
                 const cols = envs.map((e) => {
@@ -544,29 +547,29 @@ function SecretMatrix({
                   haveSecret.length > 1 &&
                   (distinct.size > 1 || haveSecret.some((x) => !x.has));
                 return (
-                  <tr key={k}>
-                    <td className="px-3 py-2 align-top font-mono font-medium">
+                  <Table.Row key={k}>
+                    <Table.Cell className="px-3 py-2 align-top font-mono font-medium">
                       {k}
                       {differs ? (
                         <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-normal text-amber-600">
                           differs
                         </span>
                       ) : null}
-                    </td>
+                    </Table.Cell>
                     {cols.map(({ e, has, v }) => (
-                      <td
+                      <Table.Cell
                         key={e.mount}
                         className="px-3 py-2 align-top font-mono text-muted-foreground"
                       >
                         <ValueCell value={v} has={has} defaultShown={show} />
-                      </td>
+                      </Table.Cell>
                     ))}
-                  </tr>
+                  </Table.Row>
                 );
               })
             )}
-          </tbody>
-        </table>
+          </Table.Body>
+        </Table>
       </div>
 
       {editEnv ? (
@@ -637,13 +640,13 @@ function EnvAction({
   }
   if (cell.errored) {
     return (
-      <button
+      <ButtonPrimitive
         type="button"
         onClick={onRetry}
         className="inline-flex items-center gap-1 text-[10px] font-normal text-destructive hover:underline"
       >
         error · retry
-      </button>
+      </ButtonPrimitive>
     );
   }
   // A 200 read (even of an empty/soft-deleted version) → edit (writes a new
@@ -651,26 +654,26 @@ function EnvAction({
   // version — creating with cas:0 would fail — so don't offer create for it.
   if (cell.exists) {
     return (
-      <button
+      <ButtonPrimitive
         type="button"
         onClick={onEdit}
         className="inline-flex items-center gap-1 text-[10px] font-normal text-primary hover:underline"
       >
         <Pencil className="size-3" /> edit
-      </button>
+      </ButtonPrimitive>
     );
   }
   if (listed) {
     return <span className="text-[10px] font-normal text-muted-foreground">deleted</span>;
   }
   return (
-    <button
+    <ButtonPrimitive
       type="button"
       onClick={onEdit}
       className="inline-flex items-center gap-1 text-[10px] font-normal text-primary hover:underline"
     >
       <Plus className="size-3" /> create
-    </button>
+    </ButtonPrimitive>
   );
 }
 

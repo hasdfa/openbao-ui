@@ -1,14 +1,16 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
 import { ArrowLeft, Eye, EyeOff, Network } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { ColorDot } from "@/components/label-editor";
 import { PageHeader } from "@/components/page-header";
 import { StructureTree, type StructEnv } from "@/components/kv/structure-tree";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMounts } from "@/lib/kv";
 import { labelKey, useLabels } from "@/lib/labels";
@@ -87,7 +89,7 @@ export default function StructurePage() {
         }
       />
 
-      <div className="mb-6 flex flex-col gap-2 rounded-xl border bg-card p-4 shadow-sm">
+      <LayerCard className="mb-6 flex flex-col gap-2 rounded-xl p-4 overflow-visible">
         <Label>Environments</Label>
         {mounts.isLoading ? (
           <div className="flex gap-2">
@@ -106,27 +108,27 @@ export default function StructurePage() {
         ) : (
           <div className="flex flex-wrap gap-2">
             {kvMounts.map((m) => (
-              <label
+              <Label
                 key={m}
                 className={cn(
                   "flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-sm",
                   active.includes(m) ? "border-primary bg-accent" : "text-muted-foreground",
                 )}
               >
-                <input
-                  type="checkbox"
+                <Checkbox
+                  aria-label={envName(m)}
                   checked={active.includes(m)}
-                  onChange={() => toggle(m)}
+                  onCheckedChange={() => toggle(m)}
                 />
                 <ColorDot color={envColor(m)} className="size-2.5 shrink-0" />
                 <span title={m} className={env(m)?.label ? "font-medium" : "font-mono"}>
                   {envName(m)}
                 </span>
-              </label>
+              </Label>
             ))}
           </div>
         )}
-      </div>
+      </LayerCard>
 
       {!mounts.isLoading && !mounts.isError ? (
         <StructureTree key={namespace} envs={envs} show={show} />

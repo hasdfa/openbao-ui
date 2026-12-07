@@ -1,19 +1,14 @@
 "use client";
 
+import { Meter } from "@cloudflare/kumo/primitives/meter";
 import { Lock, ShieldAlert } from "lucide-react";
 import * as React from "react";
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { CopyButton } from "@/components/copy-button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 type SealStatus = {
   initialized: boolean;
@@ -58,17 +53,17 @@ export function SealGate({ children }: { children: React.ReactNode }) {
   if (status?.sealed && status.recovery_seal) {
     return (
       <Centered>
-        <Card className="w-full max-w-sm">
-          <CardHeader>
-            <CardTitle>OpenBao is sealed</CardTitle>
-            <CardDescription>
+        <LayerCard className="w-full max-w-sm">
+          <header className="flex flex-col gap-1.5 p-6">
+            <h1 className="font-semibold tracking-tight">OpenBao is sealed</h1>
+            <p className="text-sm text-kumo-subtle">
               {status.migration
                 ? "Complete the seal migration with the OpenBao operator CLI."
                 : "This instance uses auto-unseal. Wait for the seal provider, then check again."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent><Button onClick={reload}>Check status</Button></CardContent>
-        </Card>
+            </p>
+          </header>
+          <div className="px-6 pb-6"><Button onClick={reload}>Check status</Button></div>
+        </LayerCard>
       </Centered>
     );
   }
@@ -121,17 +116,17 @@ function InitWizard({ recovery, onDone }: { recovery: boolean; onDone: () => voi
 
   if (result) {
     return (
-      <Card className="w-full max-w-lg">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-xl">
+      <LayerCard className="w-full max-w-lg">
+        <header className="flex flex-col gap-1.5 p-6">
+          <h1 className="font-semibold tracking-tight flex items-center gap-2 text-xl">
             <ShieldAlert className="size-5 text-amber-500" /> Save your keys
-          </CardTitle>
-          <CardDescription>
+          </h1>
+          <p className="text-sm text-kumo-subtle">
             These {recovery ? "recovery" : "unseal"} keys and the root token are shown <strong>once</strong>.
             Store them securely now — they cannot be recovered.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+          </p>
+        </header>
+        <div className="px-6 pb-6 flex flex-col gap-4">
           <div>
             <Label>{recovery ? "Recovery keys" : "Unseal keys"} ({result.keys.length})</Label>
             <ul className="mt-2 flex flex-col gap-1">
@@ -151,22 +146,22 @@ function InitWizard({ recovery, onDone }: { recovery: boolean; onDone: () => voi
             </div>
           </div>
           <Button onClick={onDone}>I&apos;ve saved them — continue to {recovery ? "sign in" : "unseal"}</Button>
-        </CardContent>
-      </Card>
+        </div>
+      </LayerCard>
     );
   }
 
   return (
-    <Card className="w-full max-w-sm">
-      <CardHeader>
-        <CardTitle className="text-xl">Initialize OpenBao</CardTitle>
-        <CardDescription>
+    <LayerCard className="w-full max-w-sm">
+      <header className="flex flex-col gap-1.5 p-6">
+        <h1 className="font-semibold tracking-tight text-xl">Initialize OpenBao</h1>
+        <p className="text-sm text-kumo-subtle">
           {recovery
             ? "This instance uses auto-unseal. Choose the number of recovery shares and how many are needed for recovery operations."
             : "This instance is new. Choose how the master key is split into unseal key shares."}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+        </p>
+      </header>
+      <div className="px-6 pb-6">
         <form onSubmit={init} className="flex flex-col gap-4">
           <div className="flex gap-3">
             <div className="flex flex-1 flex-col gap-2">
@@ -183,8 +178,8 @@ function InitWizard({ recovery, onDone }: { recovery: boolean; onDone: () => voi
             {busy ? "Initializing…" : "Initialize"}
           </Button>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </LayerCard>
   );
 }
 
@@ -226,23 +221,22 @@ function UnsealFlow({
   }
 
   return (
-    <Card className="w-full max-w-sm">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-xl">
+    <LayerCard className="w-full max-w-sm">
+      <header className="flex flex-col gap-1.5 p-6">
+        <h1 className="font-semibold tracking-tight flex items-center gap-2 text-xl">
           <Lock className="size-5 text-destructive" /> Unseal OpenBao
-        </CardTitle>
-        <CardDescription>
+        </h1>
+        <p className="text-sm text-kumo-subtle">
           Enter unseal key shares one at a time. {status.t} of {status.n}{" "}
           required.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="mb-3 h-2 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full bg-primary transition-all"
-            style={{ width: `${Math.min(100, (progress / status.t) * 100)}%` }}
-          />
-        </div>
+        </p>
+      </header>
+      <div className="px-6 pb-6">
+        <Meter.Root value={progress} max={status.t} aria-label="Unseal key shares">
+          <Meter.Track className="mb-3 h-2 w-full overflow-hidden rounded-full bg-muted">
+            <Meter.Indicator className="h-full bg-primary transition-[width]" />
+          </Meter.Track>
+        </Meter.Root>
         <p className="mb-3 text-xs text-muted-foreground">
           Progress: {progress} / {status.t}
         </p>
@@ -262,7 +256,7 @@ function UnsealFlow({
             {busy ? "Submitting…" : "Submit key"}
           </Button>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </LayerCard>
   );
 }

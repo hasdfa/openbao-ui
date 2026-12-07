@@ -1,6 +1,7 @@
 "use client";
 
 import { Activity, BookOpen, ExternalLink, KeyRound, LayoutDashboard, Settings, Users, X } from "lucide-react";
+import { SidebarRoot, SidebarHeader } from "@cloudflare/kumo/components/sidebar";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -49,8 +50,8 @@ export function AppSidebar({
   ].filter((n) => n.show);
 
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col border-r bg-sidebar">
-      <div className="flex h-14 items-center justify-between gap-2 border-b px-4">
+    <SidebarRoot className="bg-sidebar">
+      <SidebarHeader className="h-14 justify-between px-4">
         <Logo variant="horizontal" className="h-6 w-auto" />
         <div className="flex items-center">
           <Button
@@ -65,7 +66,7 @@ export function AppSidebar({
           </Button>
           <ThemeToggle />
         </div>
-      </div>
+      </SidebarHeader>
 
       <div className="space-y-2 border-b p-3">
         <NamespaceSwitcher />
@@ -113,6 +114,6 @@ export function AppSidebar({
       </nav>
 
       <SessionBar displayName={displayName} />
-    </aside>
+    </SidebarRoot>
   );
 }

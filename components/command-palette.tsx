@@ -11,9 +11,10 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
-import { createPortal } from "react-dom";
+import { CommandPalette as Palette } from "@cloudflare/kumo/components/command-palette";
+import { Dialog as Modal } from "@cloudflare/kumo/primitives/dialog";
 
-import { trapDialogTab } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { useTheme } from "@/components/theme";
 import { BASE_PATH } from "@/lib/base-path";
 import { useMounts } from "@/lib/kv";
@@ -34,9 +35,6 @@ export function CommandPalette() {
   const { toggle } = useTheme();
   const { data: mounts } = useMounts();
   const [open, setOpen] = React.useState(false);
-  const [query, setQuery] = React.useState("");
-  const [active, setActive] = React.useState(0);
-
   const origin = React.useRef<HTMLElement | null>(null);
   const show = React.useCallback(() => {
     origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -47,25 +45,15 @@ export function CommandPalette() {
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        if (!open && document.querySelector('[aria-modal="true"]:not(#app-navigation)')) return;
+        if (!open && document.querySelector('[role="dialog"]:not(#app-navigation)')) return;
         e.preventDefault();
         if (open) setOpen(false);
         else show();
       }
-      if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, show]);
-
-  React.useEffect(() => {
-    if (open) {
-      setQuery("");
-      setActive(0);
-      const trigger = origin.current;
-      return () => trigger?.focus();
-    }
-  }, [open]);
 
   const go = React.useCallback(
     (href: string) => () => {
@@ -109,105 +97,50 @@ export function CommandPalette() {
     return [...nav, ...kvMounts];
   }, [go, toggle, mounts]);
 
-  const filtered = commands.filter((c) =>
-    c.label.toLowerCase().includes(query.toLowerCase()),
-  );
-
-  // Arrow keys can walk past the fold; keep the highlighted row in view.
-  const listRef = React.useRef<HTMLUListElement>(null);
-  React.useEffect(() => {
-    listRef.current
-      ?.querySelector<HTMLElement>(`[data-index="${active}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-
-  function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActive((a) => Math.min(a + 1, filtered.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      filtered[active]?.run();
-    }
-  }
-
   return (
     <>
-      <button
-        onClick={show}
-        className="flex w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-sm text-muted-foreground shadow-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-      >
+      <Button variant="outline" onClick={show} className="w-full justify-start">
         <Search className="size-4" />
         <span className="flex-1 text-left">Search…</span>
-        <kbd className="rounded border bg-muted px-1.5 font-sans text-[10px] font-medium">⌘K</kbd>
-      </button>
-
-      {open ? createPortal(
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-foreground/40 p-4 pt-[15vh] backdrop-blur-sm duration-100 ease-out animate-in fade-in-0"
-          onClick={() => setOpen(false)}
-        >
-          {/* Summoned by ⌘K many times a day: it should just be there, not zoom in. */}
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Command palette"
-            onKeyDown={trapDialogTab}
-            className="w-full max-w-xl overflow-hidden rounded-2xl border bg-card shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-2 border-b px-3">
-              <Search className="size-4 text-muted-foreground" />
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setActive(0);
-                }}
-                onKeyDown={onKeyDown}
-                placeholder="Jump to…"
+        <kbd className="rounded border bg-muted px-1.5 font-sans text-[10px]">⌘K</kbd>
+      </Button>
+      <Modal.Root open={open} onOpenChange={setOpen}>
+        <Modal.Portal>
+          <Modal.Backdrop className="fixed inset-0 bg-foreground/40" />
+          <Modal.Popup finalFocus={origin} className="fixed top-[10vh] left-1/2 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 rounded-lg bg-kumo-base shadow-xl">
+            <Modal.Title className="sr-only">Command palette</Modal.Title>
+            <Palette.Panel
+              items={commands}
+              itemToStringValue={(command) => command.label}
+              filter={(command, query) => command.label.toLowerCase().includes(query.toLowerCase())}
+            >
+              <Palette.Input
                 aria-label="Jump to"
-                className="h-11 flex-1 bg-transparent text-sm outline-none"
+                placeholder="Jump to…"
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setOpen(false);
+                  }
+                }}
               />
-            </div>
-            <ul ref={listRef} className="max-h-80 overflow-auto p-2">
-              {filtered.length === 0 ? (
-                <li className="px-3 py-6 text-center text-sm text-muted-foreground">
-                  No matches
-                </li>
-              ) : (
-                filtered.map((c, i) => (
-                  <li key={c.id}>
-                    <button
-                      data-index={i}
-                      onMouseEnter={() => setActive(i)}
-                      onClick={c.run}
-                      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm [&_svg]:size-4 ${
-                        i === active
-                          ? "bg-primary/10 text-primary [&_svg]:text-primary"
-                          : "[&_svg]:text-muted-foreground"
-                      }`}
-                    >
-                      {c.icon}
-                      <span className="flex-1">{c.label}</span>
-                      {c.hint ? (
-                        <span className="text-xs text-muted-foreground">
-                          {c.hint}
-                        </span>
-                      ) : null}
-                    </button>
-                  </li>
-                ))
-              )}
-            </ul>
-          </div>
-        </div>,
-        document.body,
-      ) : null}
+              <Palette.List>
+                <Palette.Empty>No matches</Palette.Empty>
+                <Palette.Results className="space-y-0">
+                  {(command: Command) => (
+                    <Palette.Item key={command.id} value={command} onClick={command.run} className="[&_svg]:size-4">
+                      {command.icon}
+                      <span className="flex-1">{command.label}</span>
+                      {command.hint && <span className="text-xs text-kumo-subtle">{command.hint}</span>}
+                    </Palette.Item>
+                  )}
+                </Palette.Results>
+              </Palette.List>
+            </Palette.Panel>
+          </Modal.Popup>
+        </Modal.Portal>
+      </Modal.Root>
     </>
   );
 }

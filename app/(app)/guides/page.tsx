@@ -1,9 +1,13 @@
 "use client";
 
-import { useIntegrationOrigin } from "@/lib/transport-context";
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { BookOpen, Wand2 } from "lucide-react";
 import * as React from "react";
+import { Label as FieldLabel } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
+import { useIntegrationOrigin } from "@/lib/transport-context";
 import { CopyButton } from "@/components/copy-button";
 import { EmptyState } from "@/components/empty-state";
 import { IssueCredentialDialog } from "@/components/issue-credential-dialog";
@@ -12,7 +16,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useProjectCredentials } from "@/lib/project-credentials";
 import { Input } from "@/components/ui/input";
-import { Label as FieldLabel } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNamespace } from "@/lib/namespace";
@@ -75,22 +78,17 @@ export default function GuidesPage() {
         />
       ) : (
         <>
-          <div className="mb-6 flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-sm">
+          <LayerCard className="mb-6 flex flex-col gap-4 rounded-xl p-4 overflow-visible">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
                 <FieldLabel htmlFor="guide-env">Environment</FieldLabel>
-                <select
+                <Select
                   id="guide-env"
                   value={mount}
-                  onChange={(e) => setMount(e.target.value)}
-                  className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-                >
-                  {envs.map((m) => (
-                    <option key={m} value={m}>
-                      {envName(m)} ({m})
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(value) => setMount(value)}
+                  className="w-full"
+                  items={envs.map((m) => ({ value: m, label: `${envName(m)} (${m})` }))}
+                />
               </div>
               <div className="flex flex-col gap-2">
                 <FieldLabel htmlFor="guide-path">Secret path</FieldLabel>
@@ -112,7 +110,7 @@ export default function GuidesPage() {
                     ["approle", "AppRole"],
                   ] as const
                 ).map(([value, lbl]) => (
-                  <button
+                  <ButtonPrimitive
                     key={value}
                     type="button"
                     onClick={() => setAuth(value)}
@@ -124,7 +122,7 @@ export default function GuidesPage() {
                     )}
                   >
                     {lbl}
-                  </button>
+                  </ButtonPrimitive>
                 ))}
                 <Badge variant="muted" className="self-center">
                   {auth === "approle"
@@ -133,10 +131,10 @@ export default function GuidesPage() {
                 </Badge>
               </div>
             </div>
-          </div>
+          </LayerCard>
 
           {auth === "approle" ? (
-            <div className="mb-6 overflow-hidden rounded-xl border bg-card shadow-sm">
+            <LayerCard className="mb-6 overflow-hidden rounded-xl">
               <div className="flex flex-col gap-3 border-b bg-muted/40 px-4 py-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="text-sm font-semibold">1. Create the app identity</div>
@@ -156,7 +154,7 @@ export default function GuidesPage() {
               <pre className="overflow-x-auto p-4 text-xs leading-relaxed">
                 <code>{setup}</code>
               </pre>
-            </div>
+            </LayerCard>
           ) : null}
 
           {issuing ? (
@@ -180,7 +178,7 @@ export default function GuidesPage() {
             </TabsList>
             {snippets.map((s) => (
               <TabsContent key={s.id} value={s.id}>
-                <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+                <LayerCard className="overflow-hidden rounded-xl">
                   <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-1.5">
                     <span className="text-xs uppercase tracking-wide text-muted-foreground">
                       {s.lang}
@@ -190,7 +188,7 @@ export default function GuidesPage() {
                   <pre className="overflow-x-auto p-4 text-xs leading-relaxed">
                     <code>{s.code}</code>
                   </pre>
-                </div>
+                </LayerCard>
               </TabsContent>
             ))}
           </Tabs>

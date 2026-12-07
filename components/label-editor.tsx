@@ -1,11 +1,12 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import * as React from "react";
+import { Label as FieldLabel } from "@cloudflare/kumo/components/label";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCancel, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label as FieldLabel } from "@/components/ui/label";
 import { useSetLabel, type Label, type LabelScope } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 
@@ -81,7 +82,7 @@ export function ColorPicker({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {allowNone ? (
-        <button
+        <ButtonPrimitive
           type="button"
           onClick={() => onChange("")}
           title="No color"
@@ -93,10 +94,10 @@ export function ColorPicker({
           )}
         >
           <span className="size-3.5 rounded-full bg-muted-foreground/40" />
-        </button>
+        </ButtonPrimitive>
       ) : null}
       {LABEL_COLORS.map((c) => (
-        <button
+        <ButtonPrimitive
           key={c}
           type="button"
           onClick={() => onChange(c)}
@@ -109,7 +110,7 @@ export function ColorPicker({
           )}
         >
           <ColorDot color={c} className="size-4" />
-        </button>
+        </ButtonPrimitive>
       ))}
       {/* custom color — native picker behind a swatch */}
       <label
@@ -123,7 +124,7 @@ export function ColorPicker({
           className="size-4 rounded-full"
           style={{ background: isPreset ? CUSTOM_RAINBOW : value }}
         />
-        <input
+        <Input
           type="color"
           aria-label="Custom color"
           value={isPreset ? "#3b82f6" : value}

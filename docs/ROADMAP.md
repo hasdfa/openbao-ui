@@ -168,7 +168,7 @@ Each domain lists **coverage** (primary `/v1/` paths), the **UX** approach, and
 - **Data:** TanStack Query (cache, optimistic updates, invalidation per mount/path).
 - **Forms:** react-hook-form + zod; schema-driven engine/auth config forms from
   `sys/internal/specs/openapi` where feasible.
-- **UI kit:** coss ui (Base UI + Tailwind) for tables, dialogs, tabs, command
+- **UI kit:** Cloudflare Kumo for tables, dialogs, tabs, command
   palette; CodeMirror for HCL/JSON editing.
 - **Routing:** route groups per domain; dynamic per-mount routes
   (`/ui/secrets/[mount]/[...path]`, `/ui/access/auth/[mount]`, …).

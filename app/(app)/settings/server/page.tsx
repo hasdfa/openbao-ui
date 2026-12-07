@@ -1,12 +1,15 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/query-error";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError } from "@/lib/bao-client";
 import {
   useCorsConfig,
@@ -39,7 +42,7 @@ export default function ServerPage() {
 
   return (
     <div className="max-w-3xl px-4 py-6 md:px-8">
-      <section className="rounded-xl border p-6">
+      <LayerCard render={<section />} className="rounded-xl p-6 overflow-visible">
         <h2 className="mb-3 text-sm font-medium">Server</h2>
         {cfg.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
@@ -64,7 +67,7 @@ export default function ServerPage() {
             </Disclosure>
           </>
         )}
-      </section>
+      </LayerCard>
 
       <LoggingCard />
       <CorsCard />
@@ -85,7 +88,7 @@ function LoggingCard() {
   React.useEffect(() => setLevel2(current), [current]);
 
   return (
-    <section className="mt-4 rounded-xl border p-6">
+    <LayerCard render={<section />} className="mt-4 rounded-xl p-6 overflow-visible">
       <h2 className="mb-1 text-sm font-medium">Logging</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         Adjust the server log level at runtime. Not persisted — reverts to the
@@ -93,17 +96,13 @@ function LoggingCard() {
       </p>
       <div className="flex items-end gap-2">
         <div className="flex flex-col gap-2">
-          <label htmlFor="log-level" className="text-sm text-muted-foreground">Level</label>
-          <select
+          <Label htmlFor="log-level" className="text-sm text-muted-foreground">Level</Label>
+          <Select
             id="log-level"
             value={level}
-            onChange={(e) => setLevel2(e.target.value)}
-            className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {LOG_LEVELS.map((l) => (
-              <option key={l} value={l}>{l}</option>
-            ))}
-          </select>
+            onValueChange={(value) => setLevel2(value)}
+            items={LOG_LEVELS.map((value) => ({ value, label: value }))}
+          />
         </div>
         <Button size="sm" onClick={() => setLevel.mutate(level)} disabled={setLevel.isPending}>
           Apply
@@ -113,7 +112,7 @@ function LoggingCard() {
           Reset
         </Button>
       </div>
-    </section>
+    </LayerCard>
   );
 }
 
@@ -137,7 +136,7 @@ function CorsCard() {
   const toList = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
   return (
-    <section className="mt-4 rounded-xl border p-6">
+    <LayerCard render={<section />} className="mt-4 rounded-xl p-6 overflow-visible">
       <h2 className="mb-1 text-sm font-medium">CORS</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         Allow browser clients from other origins to call the API directly.
@@ -160,10 +159,7 @@ function CorsCard() {
           }
         }}
       >
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-          Enable CORS
-        </label>
+        <Checkbox label="Enable CORS" checked={enabled} onCheckedChange={setEnabled} />
         <div className="flex flex-col gap-2">
           <Label>Allowed origins (comma-separated)</Label>
           <Input value={origins} onChange={(e) => setOrigins(e.target.value)} className="font-mono" placeholder="https://app.example.com or *" disabled={!enabled} />
@@ -180,6 +176,6 @@ function CorsCard() {
           {saved ? <span className="text-xs text-emerald-600">Saved</span> : null}
         </div>
       </form>
-    </section>
+    </LayerCard>
   );
 }

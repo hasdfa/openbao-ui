@@ -1,8 +1,10 @@
 "use client";
 
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
+import { Table } from "@cloudflare/kumo/components/table";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import {
   ArrowDownAZ,
-  Check,
   ChevronDown,
   Clock,
   Columns3,
@@ -17,6 +19,7 @@ import {
 import Link from "next/link";
 import * as React from "react";
 
+import { Input } from "@/components/ui/input";
 import { CopyButton } from "@/components/copy-button";
 import { ColorDot } from "@/components/label-editor";
 import { displayValue } from "@/components/kv/kv-fields";
@@ -397,7 +400,7 @@ export function KvTable({
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 md:px-6">
           <div className="relative w-full min-w-0 md:max-w-xs md:flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
+            <Input
               ref={filterRef}
               value={filter}
               onChange={(e) => onFilterChange(e.target.value)}
@@ -415,7 +418,7 @@ export function KvTable({
               className="h-8 w-full rounded-md border bg-transparent pl-8 pr-8 text-sm transition-[border-color,box-shadow] placeholder:text-muted-foreground hover:border-foreground/20 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
             />
             {filter ? (
-              <button
+              <ButtonPrimitive
                 type="button"
                 onClick={() => {
                   onFilterChange("");
@@ -425,7 +428,7 @@ export function KvTable({
                 className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <X className="size-3.5" />
-              </button>
+              </ButtonPrimitive>
             ) : (
               <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 font-mono text-[10px] text-muted-foreground/70 md:block">
                 /
@@ -509,7 +512,6 @@ export function KvTable({
                         {note ? (
                           <span className="shrink-0 text-[11px] text-muted-foreground">{note}</span>
                         ) : null}
-                        {on ? <Check className="size-3.5 shrink-0 text-primary" /> : null}
                       </MenuItem>
                     );
                   })}
@@ -563,19 +565,16 @@ export function KvTable({
         className="min-h-0 flex-1 overflow-auto"
       >
         {nothingHere || filteredOut ? null : (
-          <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
-            <thead>
-              <tr className="[&>th]:sticky [&>th]:top-0 [&>th]:z-20 [&>th]:border-b [&>th]:bg-background [&>th]:px-2 [&>th]:py-2 [&>th]:text-left [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-wide [&>th]:text-muted-foreground">
-                <th className="w-10 !pl-4 md:!pl-6">
+          <Table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+            <Table.Header>
+              <Table.Row className="[&>th]:sticky [&>th]:top-0 [&>th]:z-20 [&>th]:border-b [&>th]:bg-background [&>th]:px-2 [&>th]:py-2 [&>th]:text-left [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-wide [&>th]:text-muted-foreground">
+                <Table.Head className="w-10 !pl-4 md:!pl-6">
                   {ownSorted.length ? (
                     <>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={allChecked}
-                        ref={(el) => {
-                          if (el) el.indeterminate = someChecked;
-                        }}
-                        onChange={toggleAll}
+                        indeterminate={someChecked}
+                        onCheckedChange={toggleAll}
                         aria-label={
                           allChecked ? "Clear selection" : "Select all secrets here"
                         }
@@ -583,23 +582,23 @@ export function KvTable({
                       />
                     </>
                   ) : null}
-                </th>
-                <th className={nameWidth}>{showValues ? "Name" : "Key"}</th>
+                </Table.Head>
+                <Table.Head className={nameWidth}>{showValues ? "Name" : "Key"}</Table.Head>
                 {narrow
                   ? null
                   : cols.map((c) => (
-                      <th key={c.env.mount}>{multi ? <EnvHeading env={c.env} /> : "Value"}</th>
+                      <Table.Head key={c.env.mount}>{multi ? <EnvHeading env={c.env} /> : "Value"}</Table.Head>
                     ))}
-                {showEnvs ? <th className="w-32">Environments</th> : null}
-                {showMeta ? <th className="w-14">Ver</th> : null}
-                {showMeta ? <th className="w-32">Last change</th> : null}
-                <th className={cn(showValues ? "w-20" : "w-12", (dense || showValues) && "!pr-4 md:!pr-6")}>
+                {showEnvs ? <Table.Head className="w-32">Environments</Table.Head> : null}
+                {showMeta ? <Table.Head className="w-14">Ver</Table.Head> : null}
+                {showMeta ? <Table.Head className="w-32">Last change</Table.Head> : null}
+                <Table.Head className={cn(showValues ? "w-20" : "w-12", (dense || showValues) && "!pr-4 md:!pr-6")}>
                   <span className="sr-only">Row actions</span>
-                </th>
-                {dense || showValues ? null : <th className="!pr-4 md:!pr-6" />}
-              </tr>
-            </thead>
-            <tbody>
+                </Table.Head>
+                {dense || showValues ? null : <Table.Head className="!pr-4 md:!pr-6" />}
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
               {sortedFolders.map((name) => (
                 <Row
                   key={name}
@@ -698,14 +697,14 @@ export function KvTable({
                         c.names.has(name) &&
                         (c.values[path]?.status ?? "loading") === "loading",
                     ) ? (
-                      <tr aria-hidden>
-                        <td className={cn(cell, "!pl-4 md:!pl-6")} />
-                        <td className={cn(cell, "!pr-4 md:!pr-6")} colSpan={rowSpan}>
+                      <Table.Row aria-hidden>
+                        <Table.Cell className={cn(cell, "!pl-4 md:!pl-6")} />
+                        <Table.Cell className={cn(cell, "!pr-4 md:!pr-6")} colSpan={rowSpan}>
                           <span className="flex h-9 items-center pl-6">
                             <span className="block h-3 w-40 animate-pulse rounded bg-muted" />
                           </span>
-                        </td>
-                      </tr>
+                        </Table.Cell>
+                      </Table.Row>
                     ) : null}
                     {fields.map((k) => (
                       <FieldRow
@@ -773,8 +772,8 @@ export function KvTable({
                   </React.Fragment>
                 );
               })}
-            </tbody>
-          </table>
+            </Table.Body>
+          </Table>
         )}
 
         {filteredOut ? (
@@ -862,7 +861,7 @@ function SortButton({
   title?: string;
 }) {
   return (
-    <button
+    <ButtonPrimitive
       type="button"
       onClick={onClick}
       disabled={disabled}
@@ -877,7 +876,7 @@ function SortButton({
     >
       <Icon className="size-3.5" />
       {label}
-    </button>
+    </ButtonPrimitive>
   );
 }
 
@@ -939,7 +938,7 @@ function Row({
   let tone = "hover:bg-accent/45";
   if (selected) tone = "bg-accent";
   else if (group) tone = cn("bg-muted/50", onOpen && "hover:bg-accent/60");
-  // ::after stretches over the whole <tr> (the nearest positioned ancestor), so
+  // ::after stretches over the whole <Table.Row> (the nearest positioned ancestor), so
   // a click anywhere on the row opens it while the checkbox and copy stay live.
   const target =
     "flex h-11 min-w-0 items-center gap-2 text-left focus:outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/70";
@@ -969,31 +968,30 @@ function Row({
   );
 
   return (
-    <tr
+    <Table.Row
       className={cn("group/row relative", tone)}
     >
-      <td className={cn(cell, "!pl-4 md:!pl-6")}>
+      <Table.Cell className={cn(cell, "!pl-4 md:!pl-6")}>
         {isFolder || !onCheck ? (
           <span className="block size-3.5" />
         ) : (
-          <input
-            type="checkbox"
+          <Checkbox
             checked={checked}
-            onChange={onCheck}
+            onCheckedChange={onCheck}
             aria-label={`Select ${path}`}
             className="relative z-10 size-3.5 cursor-pointer accent-[var(--color-primary)]"
           />
         )}
-      </td>
+      </Table.Cell>
 
-      <td className={cell}>
+      <Table.Cell className={cell}>
         {isFolder ? (
           <Link href={href!} data-row-target className={target}>
             {label}
           </Link>
         ) : onOpen ? (
           <div className="flex min-w-0 items-center gap-2">
-            <button
+            <ButtonPrimitive
               type="button"
               onClick={onOpen}
               data-row-target
@@ -1001,7 +999,7 @@ function Row({
               className={cn(target, "flex-1")}
             >
               {label}
-            </button>
+            </ButtonPrimitive>
             {/* Beside the button, not in it: the status can hold a Retry button. */}
             {note ? <span className="shrink-0">{note}</span> : null}
           </div>
@@ -1009,16 +1007,16 @@ function Row({
           // Only another environment has this secret: nothing to open here.
           <span className="flex h-11 min-w-0 items-center gap-2 opacity-60">{label}</span>
         )}
-      </td>
+      </Table.Cell>
 
       {valueCells?.map((content, i) => (
-        <td key={i} className={cell}>
+        <Table.Cell key={i} className={cell}>
           {content}
-        </td>
+        </Table.Cell>
       ))}
 
       {showEnvs ? (
-        <td className={cell}>
+        <Table.Cell className={cell}>
           <EnvDots
             rawKey={rawKey}
             currentEnv={currentEnv}
@@ -1026,11 +1024,11 @@ function Row({
             across={across}
             name={name}
           />
-        </td>
+        </Table.Cell>
       ) : null}
 
       {showMeta ? (
-        <td className={cn(cell, "tabular-nums text-muted-foreground")}>
+        <Table.Cell className={cn(cell, "tabular-nums text-muted-foreground")}>
           {isFolder ? (
             <span className="text-muted-foreground/40">—</span>
           ) : meta ? (
@@ -1040,11 +1038,11 @@ function Row({
           ) : (
             <span className="text-muted-foreground/40">—</span>
           )}
-        </td>
+        </Table.Cell>
       ) : null}
 
       {showMeta ? (
-        <td className={cn(cell, "tabular-nums text-muted-foreground")}>
+        <Table.Cell className={cn(cell, "tabular-nums text-muted-foreground")}>
           {isFolder ? (
             <span className="text-muted-foreground/40">—</span>
           ) : meta?.updated ? (
@@ -1056,10 +1054,10 @@ function Row({
           ) : (
             <span className="text-muted-foreground/40">—</span>
           )}
-        </td>
+        </Table.Cell>
       ) : null}
 
-      <td className={cn(cell, (dense || flush) && "!pr-4 md:!pr-6")}>
+      <Table.Cell className={cn(cell, (dense || flush) && "!pr-4 md:!pr-6")}>
         {fullPath ? (
           <div className="flex items-center justify-end gap-1">
             <div className="relative z-10 transition-opacity duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus-within:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100">
@@ -1069,9 +1067,9 @@ function Row({
             {group ? <RowChevron /> : null}
           </div>
         ) : null}
-      </td>
-      {dense || flush ? null : <td className={cn(cell, "!pr-4 md:!pr-6")} />}
-    </tr>
+      </Table.Cell>
+      {dense || flush ? null : <Table.Cell className={cn(cell, "!pr-4 md:!pr-6")} />}
+    </Table.Row>
   );
 }
 

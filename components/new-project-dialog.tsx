@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { Label as FieldLabel } from "@cloudflare/kumo/components/label";
 
 import { ColorPicker } from "@/components/label-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label as FieldLabel } from "@/components/ui/label";
 import { useCreateProject } from "@/lib/projects";
 
 /** Register a project (a `project` label). Secrets are added per environment afterwards. */

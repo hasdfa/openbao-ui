@@ -1,7 +1,9 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { Plus, Trash2, User, Users } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryError } from "@/components/query-error";
@@ -9,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DetailPane, ListDetail, ListPane } from "@/components/list-detail";
 import { BaoError } from "@/lib/bao-client";
@@ -73,7 +74,7 @@ function ListColumn({
         {error ? <li className="p-2"><QueryError error={error} what={title === "entity" ? "entities" : `${title}s`} /></li> : null}
         {items.map((it) => (
           <li key={it.id}>
-            <button
+            <ButtonPrimitive
               onClick={() => onSelect(it.id)}
               className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent ${
                 selectedId === it.id ? "bg-accent font-medium" : ""
@@ -81,7 +82,7 @@ function ListColumn({
             >
               {icon}
               <span className="truncate">{it.name}</span>
-            </button>
+            </ButtonPrimitive>
           </li>
         ))}
         {!error && items.length === 0 ? (

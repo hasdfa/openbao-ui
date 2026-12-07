@@ -1,8 +1,12 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Label } from "@cloudflare/kumo/components/label";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { Check, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, User, Users, X } from "lucide-react";
 import * as React from "react";
 
+import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryError } from "@/components/query-error";
 import { GrantAccessDialog } from "@/components/grant-access-dialog";
@@ -82,7 +86,7 @@ export default function TeamPage() {
             {(templates.data ?? []).map((t) => {
               const created = groupNames.has(t.name);
               return (
-                <li key={t.name} className="flex flex-col gap-2 rounded-xl border bg-card p-4 shadow-sm">
+                <LayerCard render={<li />} key={t.name} className="flex flex-col gap-2 rounded-xl p-4 overflow-visible">
                   <div className="flex items-center gap-2">
                     <span className={`size-2.5 rounded-full ${colorDot(t.color)}`} />
                     <span className="font-medium capitalize">{t.name}</span>
@@ -105,7 +109,7 @@ export default function TeamPage() {
                       </Button>
                     )}
                   </div>
-                </li>
+                </LayerCard>
               );
             })}
           </ul>
@@ -218,7 +222,7 @@ export default function TeamPage() {
               <ul>
                 {members.map((m) => (
                   <li key={m.id}>
-                    <button
+                    <ButtonPrimitive
                       onClick={() => setSelected(m.id)}
                       className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent ${
                         selected === m.id ? "bg-accent font-medium" : ""
@@ -226,7 +230,7 @@ export default function TeamPage() {
                     >
                       <User className="size-4 shrink-0 text-muted-foreground" />
                       <span className="truncate">{m.name}</span>
-                    </button>
+                    </ButtonPrimitive>
                   </li>
                 ))}
                 {members.length === 0 ? (
@@ -354,7 +358,7 @@ function MemberDetail({
                   {sso ? (
                     <Badge variant="muted">Google</Badge>
                   ) : (
-                    <button
+                    <ButtonPrimitive
                       type="button"
                       title="Remove role"
                       aria-label={`Remove ${label}`}
@@ -366,7 +370,7 @@ function MemberDetail({
                       className="-m-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                     >
                       <X className="size-3.5" />
-                    </button>
+                    </ButtonPrimitive>
                   )}
                 </span>
               );
@@ -376,31 +380,24 @@ function MemberDetail({
       </div>
 
       <div className="flex flex-col gap-2">
-        <label htmlFor="assign-role" className="text-sm font-medium">Assign a role</label>
+        <Label htmlFor="assign-role" className="text-sm font-medium">Assign a role</Label>
         {available.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No more roles to assign. Create one above.
           </p>
         ) : (
-          <select
+          <Select
             id="assign-role"
-            value=""
+            value={null}
+            className="w-64"
+            placeholder="Assign a role"
             disabled={setMembers.isPending}
-            onChange={(e) => {
-              const g = available.find((x) => x.id === e.target.value);
-              if (g) addRole(g);
+            onValueChange={(value) => {
+              const group = available.find((g) => g.id === value);
+              if (group) addRole(group);
             }}
-            className="h-9 w-64 max-w-full rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="" disabled>
-              Assign role…
-            </option>
-            {available.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </select>
+            items={available.map((g) => ({ value: g.id, label: g.name }))}
+          />
         )}
         {setMembers.error && !removing ? (
           <p role="alert" className="text-sm text-destructive">{setMembers.error.message}</p>

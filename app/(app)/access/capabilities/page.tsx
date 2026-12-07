@@ -1,17 +1,11 @@
 "use client";
 
 import * as React from "react";
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError } from "@/lib/bao-client";
 import { useCapabilities } from "@/lib/access";
 
@@ -23,15 +17,15 @@ export default function CapabilitiesPage() {
 
   return (
     <div className="max-w-2xl px-4 py-6 md:px-8">
-      <Card>
-        <CardHeader>
-          <CardTitle>Capabilities tester</CardTitle>
-          <CardDescription>
+      <LayerCard>
+        <header className="flex flex-col gap-1.5 p-6">
+          <h2 className="font-semibold tracking-tight">Capabilities tester</h2>
+          <p className="text-sm text-kumo-subtle">
             Check what your current token is allowed to do on a path
             (sys/capabilities-self).
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          </p>
+        </header>
+        <div className="px-6 pb-6">
           <form
             className="flex items-end gap-2"
             onSubmit={(e) => {
@@ -84,8 +78,8 @@ export default function CapabilitiesPage() {
               </div>
             </div>
           ) : null}
-        </CardContent>
-      </Card>
+        </div>
+      </LayerCard>
     </div>
   );
 }

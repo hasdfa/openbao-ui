@@ -1,9 +1,12 @@
 "use client";
 
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { Select } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { type EnvSelector } from "@/lib/access-roles";
 import { useMounts } from "@/lib/kv";
 import { labelKey, useLabels } from "@/lib/labels";
@@ -12,9 +15,6 @@ import { cn } from "@/lib/utils";
 type Mode = "mounts" | "folders";
 
 const split = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
-
-const selectCls =
-  "h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * Reusable environment-scope picker: pick specific environments (mounts) or env
@@ -79,10 +79,10 @@ export function EnvScopePicker({
         kvMounts.length ? (
           <div className="flex flex-wrap gap-2">
             {kvMounts.map((m) => (
-              <label key={m} className={cn("flex max-w-full cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-sm", selMounts.includes(m) ? "border-primary bg-accent" : "text-muted-foreground")}>
-                <input type="checkbox" className="accent-[var(--color-primary)]" checked={selMounts.includes(m)} onChange={() => setSelMounts((s) => s.includes(m) ? s.filter((x) => x !== m) : [...s, m])} />
+              <Label key={m} className={cn("flex max-w-full cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-sm", selMounts.includes(m) ? "border-primary bg-accent" : "text-muted-foreground")}>
+                <Checkbox aria-label={envName(m)} checked={selMounts.includes(m)} onCheckedChange={() => setSelMounts((s) => s.includes(m) ? s.filter((x) => x !== m) : [...s, m])} />
                 <span className="wrap-anywhere">{envName(m)}</span>
-              </label>
+              </Label>
             ))}
           </div>
         ) : (
@@ -90,9 +90,9 @@ export function EnvScopePicker({
         )
       ) : (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <select aria-label="Environment mount" value={folderMount} onChange={(e) => setFolderMount(e.target.value)} className={selectCls}>
-            {kvMounts.map((m) => (<option key={m} value={m}>{envName(m)}</option>))}
-          </select>
+          <Select aria-label="Environment mount" value={folderMount} onValueChange={(value) => setFolderMount(value)} className="w-full"
+            items={kvMounts.map((m) => ({ value: m, label: envName(m) }))}
+          />
           <Input aria-label="Environment folders" value={foldersText} onChange={(e) => setFoldersText(e.target.value)} className="font-mono" placeholder="dev, staging, prod" />
         </div>
       )}
@@ -114,7 +114,7 @@ export function Segmented({
   return (
     <div className="flex flex-wrap gap-2">
       {options.map((o) => (
-        <button
+        <ButtonPrimitive
           key={o}
           type="button"
           onClick={() => onChange(o)}
@@ -124,7 +124,7 @@ export function Segmented({
           )}
         >
           {labels?.[o] ?? o}
-        </button>
+        </ButtonPrimitive>
       ))}
     </div>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { ChevronLeft } from "lucide-react";
 import * as React from "react";
 
@@ -46,13 +47,13 @@ export function DetailPane({ className, children }: { className?: string; childr
   return (
     <div className={cn("min-h-0 min-w-0 flex-1", !ctx?.open && "max-md:hidden", className)}>
       {ctx?.open ? (
-        <button
+        <ButtonPrimitive
           type="button"
           onClick={ctx.onBack}
           className="-ml-1 mb-3 inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 md:hidden"
         >
           <ChevronLeft className="size-4" /> {ctx.backLabel}
-        </button>
+        </ButtonPrimitive>
       ) : null}
       {children}
     </div>

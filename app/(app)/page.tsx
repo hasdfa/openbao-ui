@@ -1,5 +1,6 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import {
   ChevronRight,
   KeyRound,
@@ -44,7 +45,7 @@ export default function OverviewPage() {
 
       {/* hero: the two things you check first */}
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border bg-card p-5 shadow-sm">
+        <LayerCard className="rounded-xl p-5 overflow-visible">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm font-medium text-muted-foreground">
               Status
@@ -72,9 +73,9 @@ export default function OverviewPage() {
               v{seal.data.version} · {seal.data.type}
             </p>
           ) : null}
-        </div>
+        </LayerCard>
 
-        <div className="rounded-xl border bg-card p-5 shadow-sm">
+        <LayerCard className="rounded-xl p-5 overflow-visible">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm font-medium text-muted-foreground">
               Signed in as
@@ -91,7 +92,7 @@ export default function OverviewPage() {
               <Badge key={p}>{p}</Badge>
             ))}
           </div>
-        </div>
+        </LayerCard>
       </div>
 
       {/* quick stats — each links you to the section */}

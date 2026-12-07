@@ -1,5 +1,6 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { ChevronRight, FileClock, Folder, Home } from "lucide-react";
 import * as React from "react";
 
@@ -46,7 +47,7 @@ export default function LeasesPage() {
       <ListPane className="overflow-auto md:w-80">
         {/* breadcrumb */}
         <div className="flex flex-wrap items-center gap-1 border-b px-4 py-3 text-sm">
-          <button
+          <ButtonPrimitive
             type="button"
             onClick={() => setPrefix("")}
             title="Lease root"
@@ -54,25 +55,25 @@ export default function LeasesPage() {
             className="-m-1 inline-flex size-7 items-center justify-center rounded-md transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             <Home className="size-4 text-muted-foreground" />
-          </button>
+          </ButtonPrimitive>
           {segments.map((s, i) => (
             <React.Fragment key={i}>
               <ChevronRight className="size-3.5 text-muted-foreground" />
-              <button
+              <ButtonPrimitive
                 onClick={() => setPrefix(segments.slice(0, i + 1).join("/"))}
                 className="hover:underline"
               >
                 {s}
-              </button>
+              </ButtonPrimitive>
             </React.Fragment>
           ))}
           {prefix ? (
-            <button
+            <ButtonPrimitive
               className="ml-auto text-xs text-destructive hover:underline"
               onClick={() => setConfirmPrefix(true)}
             >
               revoke prefix
-            </button>
+            </ButtonPrimitive>
           ) : null}
         </div>
 
@@ -88,20 +89,20 @@ export default function LeasesPage() {
           <ul className="p-2">
             {folders.map((f) => (
               <li key={f}>
-                <button
+                <ButtonPrimitive
                   onClick={() => setPrefix(join(prefix, f))}
                   className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
                 >
                   <Folder className="size-4 text-muted-foreground" />
                   <span className="truncate">{f.replace(/\/$/, "")}</span>
-                </button>
+                </ButtonPrimitive>
               </li>
             ))}
             {leaves.map((l) => {
               const id = join(prefix, l);
               return (
                 <li key={l}>
-                  <button
+                  <ButtonPrimitive
                     onClick={() => open(id)}
                     className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent ${
                       detail?.id === id ? "bg-accent font-medium" : ""
@@ -109,7 +110,7 @@ export default function LeasesPage() {
                   >
                     <FileClock className="size-4 text-muted-foreground" />
                     <span className="truncate font-mono text-xs">{l}</span>
-                  </button>
+                  </ButtonPrimitive>
                 </li>
               );
             })}

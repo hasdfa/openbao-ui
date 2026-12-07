@@ -1,11 +1,12 @@
 "use client";
 
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { KvKeyValueEditor, type EditorHandle } from "@/components/kv/kv-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError } from "@/lib/bao-client";
 import { useKvWriteMetadata, type KvMetadata } from "@/lib/kv";
 
@@ -83,12 +84,12 @@ export function KvSettings({
           <span className="text-xs text-muted-foreground">A duration like 720h. Empty keeps them until pruned.</span>
         </div>
       </div>
-      <label className="flex items-start gap-2.5">
-        <input
-          type="checkbox"
+      <Label className="flex items-start gap-2.5">
+        <Checkbox
+          aria-label="Require check-and-set"
           checked={casRequired}
-          onChange={(e) => setCasRequired(e.target.checked)}
-          className="mt-0.5 size-4 accent-[var(--color-primary)]"
+          onCheckedChange={setCasRequired}
+          className="mt-0.5 size-4"
         />
         <span>
           <span className="block font-medium">Require check-and-set</span>
@@ -96,7 +97,7 @@ export function KvSettings({
             Every write must name the version it replaces, so concurrent edits can&apos;t overwrite each other.
           </span>
         </span>
-      </label>
+      </Label>
       <div className="flex flex-col gap-1.5">
         <Label>Custom metadata</Label>
         <span className="text-xs text-muted-foreground">

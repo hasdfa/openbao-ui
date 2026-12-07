@@ -1,10 +1,12 @@
 "use client";
 
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { ChevronLeft, GitCompare, Plus } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import {
   KvScopeBar,
@@ -28,7 +30,6 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { buttonVariants, Button } from "@/components/ui/button";
 import { Dialog, DialogCancel, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BaoError, baoFetch } from "@/lib/bao-client";
 import {
@@ -429,13 +430,13 @@ function ScopedKvBrowser({
             // Mounts when the panel opens, not on every row switch (the detail
             // below is keyed), so browsing between secrets stays instant.
             <div className="flex h-full flex-col duration-200 ease-out animate-in fade-in-0 slide-in-from-right-2">
-              <button
+              <ButtonPrimitive
                 type="button"
                 onClick={() => guard(() => setSelected(null))}
                 className="flex items-center gap-1 border-b px-4 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground md:hidden"
               >
                 <ChevronLeft className="size-4" /> All keys
-              </button>
+              </ButtonPrimitive>
               <div className="min-h-0 flex-1">
                 <SecretDetail
                   key={`${namespace}:${mount}:${selected}`}

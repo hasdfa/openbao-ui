@@ -1,8 +1,13 @@
 "use client";
 
+import { Label } from "@cloudflare/kumo/components/label";
+import { Checkbox } from "@cloudflare/kumo/components/checkbox";
+import { Textarea } from "@cloudflare/kumo/components/input";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { Key, LogIn, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 
+import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryError } from "@/components/query-error";
 import { CopyButton } from "@/components/copy-button";
@@ -80,7 +85,7 @@ export default function AuthMethodsPage() {
                   current?.path === mth.path ? "bg-accent" : ""
                 }`}
               >
-                <button
+                <ButtonPrimitive
                   onClick={() => setSelected(mth)}
                   aria-current={current?.path === mth.path ? "true" : undefined}
                   className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -90,10 +95,10 @@ export default function AuthMethodsPage() {
                     <span className="block truncate font-mono">{mth.path}</span>
                     <span className="block text-xs text-muted-foreground">{mth.type}</span>
                   </span>
-                </button>
+                </ButtonPrimitive>
                 {mth.path !== "token/" ? (
                   // Always visible: a destructive control must not hide until hovered.
-                  <button
+                  <ButtonPrimitive
                     type="button"
                     title="Disable"
                     aria-label={`Disable ${mth.path}`}
@@ -101,7 +106,7 @@ export default function AuthMethodsPage() {
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground/50 transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:text-muted-foreground"
                   >
                     <Trash2 className="size-4" />
-                  </button>
+                  </ButtonPrimitive>
                 ) : null}
               </li>
             ))}
@@ -245,14 +250,7 @@ function TuneSection({ path }: { path: string }) {
             <Input value={max} onChange={(e) => setMax(e.target.value)} placeholder="e.g. 768h or seconds" />
           </Field>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={listed}
-            onChange={(e) => setListed(e.target.checked)}
-          />
-          Show this method on the login page (listing_visibility)
-        </label>
+        <Checkbox label="Show this method on the login page (listing_visibility)" checked={listed} onCheckedChange={setListed} />
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <div className="flex items-center gap-3">
           <Button type="submit" size="sm" disabled={save.isPending}>
@@ -595,18 +593,14 @@ function EnableDialog({
         }}
       >
         <Field label="Type">
-          <select
+          <Select
             value={type}
-            onChange={(e) => {
-              setType(e.target.value);
-              setPath(e.target.value);
+            onValueChange={(value) => {
+              setType(value);
+              setPath(value);
             }}
-            className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {ENABLE_TYPES.map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
+            items={ENABLE_TYPES.map((value) => ({ value, label: value }))}
+          />
         </Field>
         <Field label="Mount path">
           <Input value={path} onChange={(e) => setPath(e.target.value)} className="font-mono" />
@@ -761,7 +755,7 @@ function DynField({
   return (
     <Field label={field.label}>
       {field.kind === "textarea" || field.kind === "json" ? (
-        <textarea
+        <Textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={field.placeholder}
@@ -960,9 +954,9 @@ function RolesPanel({
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex min-w-0 flex-col gap-2">
+    <Label className="flex min-w-0 flex-col items-stretch gap-2">
       <span className="text-sm font-medium leading-none">{label}</span>
       {children}
-    </label>
+    </Label>
   );
 }

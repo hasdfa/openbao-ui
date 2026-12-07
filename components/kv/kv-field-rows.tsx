@@ -1,8 +1,12 @@
 "use client";
 
+import { Textarea } from "@cloudflare/kumo/components/input";
+import { Table } from "@cloudflare/kumo/components/table";
+import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import { Eye, EyeOff, Lock, Plus, Trash2, Undo2, X } from "lucide-react";
 import * as React from "react";
 
+import { Input } from "@/components/ui/input";
 import { CopyButton } from "@/components/copy-button";
 import { ColorDot } from "@/components/label-editor";
 import { type EnvOption } from "@/components/kv/kv-scope";
@@ -78,7 +82,7 @@ export function ValueStatus({
   return (
     <span className={cn(quiet, "inline-flex items-center gap-2")}>
       Could not load values
-      <button
+      <ButtonPrimitive
         type="button"
         onClick={(e) => {
           e.stopPropagation();
@@ -87,7 +91,7 @@ export function ValueStatus({
         className="relative z-10 rounded-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       >
         Retry
-      </button>
+      </ButtonPrimitive>
     </span>
   );
 }
@@ -177,7 +181,7 @@ function ValueCell({
   if (editing) {
     const multiline = current.includes("\n");
     content = (
-      <textarea
+      <Textarea
         autoFocus
         value={text}
         rows={Math.min(8, text.split("\n").length)}
@@ -213,7 +217,7 @@ function ValueCell({
       staged && "border-amber-500/40 bg-amber-500/10 text-foreground",
     );
     content = state.editable ? (
-      <button
+      <ButtonPrimitive
         ref={editButton}
         type="button"
         onClick={() => {
@@ -229,7 +233,7 @@ function ValueCell({
         )}
       >
         {body}
-      </button>
+      </ButtonPrimitive>
     ) : (
       <span className={look}>{body}</span>
     );
@@ -328,8 +332,8 @@ export function FieldRow({
     />
   );
   return (
-    <tr data-field-row className="group/field hover:bg-accent/30">
-      <td className={cn(fieldCell, "!pl-4 md:!pl-6")} />
+    <Table.Row data-field-row className="group/field hover:bg-accent/30">
+      <Table.Cell className={cn(fieldCell, "!pl-4 md:!pl-6")} />
       <th
         scope="row"
         colSpan={stacked ? 2 : 1}
@@ -345,12 +349,12 @@ export function FieldRow({
       {stacked
         ? null
         : envs.map((env, i) => (
-            <td key={env.mount} colSpan={span} className={cn(fieldCell, !trailing && "!pr-4 md:!pr-6")}>
+            <Table.Cell key={env.mount} colSpan={span} className={cn(fieldCell, !trailing && "!pr-4 md:!pr-6")}>
               {cellFor(i)}
-            </td>
+            </Table.Cell>
           ))}
-      {trailing && !stacked ? <td className={cn(fieldCell, "!pr-4 md:!pr-6")} /> : null}
-    </tr>
+      {trailing && !stacked ? <Table.Cell className={cn(fieldCell, "!pr-4 md:!pr-6")} /> : null}
+    </Table.Row>
   );
 }
 
@@ -381,7 +385,7 @@ export function NewFieldRow({
     "h-8 w-full min-w-0 rounded-md border bg-background px-2 font-mono text-sm outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40";
   const valueFor = (i: number) =>
     editable[i] ? (
-      <input
+      <Input
         value={row.values[envs[i].mount] ?? ""}
         disabled={locked}
         onChange={(e) => onChange(withNewKeyValue(row, envs[i].mount, e.target.value))}
@@ -392,12 +396,12 @@ export function NewFieldRow({
       />
     ) : null;
   return (
-    <tr data-field-row className="bg-amber-500/5">
-      <td className={cn(fieldCell, "!pl-4 md:!pl-6")} />
+    <Table.Row data-field-row className="bg-amber-500/5">
+      <Table.Cell className={cn(fieldCell, "!pl-4 md:!pl-6")} />
       <th scope="row" colSpan={stacked ? 2 : 1} className={cn(fieldCell, "font-normal", stacked && "!pr-4")}>
         <span className="flex min-w-0 flex-col gap-1.5 py-1.5 pl-6">
           <span className="flex min-w-0 items-center gap-1">
-            <input
+            <Input
               autoFocus
               value={row.name}
               disabled={locked}
@@ -424,12 +428,12 @@ export function NewFieldRow({
       {stacked
         ? null
         : envs.map((env, i) => (
-            <td key={env.mount} colSpan={span} className={cn(fieldCell, !trailing && "!pr-4 md:!pr-6")}>
+            <Table.Cell key={env.mount} colSpan={span} className={cn(fieldCell, !trailing && "!pr-4 md:!pr-6")}>
               {valueFor(i)}
-            </td>
+            </Table.Cell>
           ))}
-      {trailing && !stacked ? <td className={cn(fieldCell, "!pr-4 md:!pr-6")} /> : null}
-    </tr>
+      {trailing && !stacked ? <Table.Cell className={cn(fieldCell, "!pr-4 md:!pr-6")} /> : null}
+    </Table.Row>
   );
 }
 
@@ -450,33 +454,33 @@ export function AddFieldRow({
   onDeleteEmpty?: () => void;
 }) {
   return (
-    <tr data-field-row>
-      <td className={cn(fieldCell, "!pl-4 md:!pl-6")} />
-      <td colSpan={span} className={cn(fieldCell, "!pr-4 md:!pr-6")}>
+    <Table.Row data-field-row>
+      <Table.Cell className={cn(fieldCell, "!pl-4 md:!pl-6")} />
+      <Table.Cell colSpan={span} className={cn(fieldCell, "!pr-4 md:!pr-6")}>
         <div className="ml-4 flex items-center gap-1">
           {onAdd ? (
-            <button
+            <ButtonPrimitive
               type="button"
               onClick={onAdd}
               aria-label={`Add field to ${secret}`}
               className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               <Plus className="size-3.5" /> {empty ? "Add the first field" : "Add field"}
-            </button>
+            </ButtonPrimitive>
           ) : null}
           {onDeleteEmpty ? (
-            <button
+            <ButtonPrimitive
               type="button"
               onClick={onDeleteEmpty}
               aria-label={`Delete empty secret ${secret}`}
               className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               <Trash2 className="size-3.5" /> Delete empty secret
-            </button>
+            </ButtonPrimitive>
           ) : null}
         </div>
-      </td>
-    </tr>
+      </Table.Cell>
+    </Table.Row>
   );
 }
 

@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCancel, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 /**
  * Guardrail for destructive actions. When `confirmText` is set the user must

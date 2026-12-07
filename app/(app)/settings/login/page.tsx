@@ -1,10 +1,11 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useUiConfig, useSetUiConfig } from "@/lib/ui-config";
 
 // Login-page customization, stored in the BFF UI-config store and read by the
@@ -48,8 +49,8 @@ export default function LoginSettingsPage() {
           <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       ) : (
-        <form
-          className="flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-sm"
+        <LayerCard render={<form />}
+          className="flex flex-col gap-4 rounded-xl p-5 overflow-visible"
           onSubmit={async (e) => {
             e.preventDefault();
             setSaved(false);
@@ -77,7 +78,7 @@ export default function LoginSettingsPage() {
             </Field>
             <div className="flex flex-col gap-2">
               <Label>Accent</Label>
-              <input
+              <Input
                 type="color"
                 value={accent || "#000000"}
                 onChange={(e) => setAccent(e.target.value)}
@@ -101,7 +102,7 @@ export default function LoginSettingsPage() {
             ) : null}
             {saved ? <span className="text-xs text-emerald-600">Saved</span> : null}
           </div>
-        </form>
+        </LayerCard>
       )}
     </div>
   );

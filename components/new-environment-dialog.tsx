@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { Label as FieldLabel } from "@cloudflare/kumo/components/label";
 
 import { ColorPicker, LABEL_COLORS } from "@/components/label-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label as FieldLabel } from "@/components/ui/label";
 import { useEnableSecretEngine } from "@/lib/kv";
 import { useSetLabel } from "@/lib/labels";
 

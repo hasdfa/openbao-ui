@@ -2,13 +2,13 @@
 
 import { Gauge, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryError } from "@/components/query-error";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError, baoFetch } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
 import {

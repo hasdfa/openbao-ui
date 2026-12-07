@@ -1,5 +1,7 @@
+@import "@cloudflare/kumo/styles";
 @import "tailwindcss";
 @import "tw-animate-css";
+@source "../node_modules/@cloudflare/kumo/dist/**/*.js";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -69,6 +71,36 @@
   --sidebar-accent-foreground: #e7f1ee;
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: #79c0ab;
+}
+
+/* Kumo portals inherit the same brand tokens as the page. */
+:root {
+  --text-color-kumo-default: var(--foreground);
+  --text-color-kumo-strong: var(--foreground);
+  --text-color-kumo-subtle: var(--muted-foreground);
+  --text-color-kumo-placeholder: var(--muted-foreground);
+  --text-color-kumo-brand: var(--primary);
+  --text-color-kumo-link: var(--primary);
+  --text-color-kumo-inverse: var(--primary-foreground);
+  --text-color-kumo-danger: var(--destructive);
+  --color-kumo-canvas: var(--background);
+  --color-kumo-base: var(--card);
+  --color-kumo-overlay: var(--popover);
+  --color-kumo-elevated: var(--sidebar);
+  --color-kumo-recessed: var(--muted);
+  --color-kumo-tint: var(--accent);
+  --color-kumo-control: var(--background);
+  --color-kumo-interact: var(--input);
+  --color-kumo-fill: var(--muted);
+  --color-kumo-fill-hover: var(--accent);
+  --color-kumo-brand: var(--primary);
+  --color-kumo-brand-hover: var(--primary);
+  --color-kumo-line: var(--border);
+  --color-kumo-hairline: var(--input);
+  --color-kumo-focus: var(--ring);
+  --color-kumo-contrast: var(--foreground);
+  --color-kumo-danger: var(--destructive);
+  --color-kumo-badge-secondary: var(--secondary);
 }
 
 @theme inline {
@@ -174,4 +206,9 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+body > [data-base-ui-portal] {
+  position: relative;
+  z-index: 60;
 }

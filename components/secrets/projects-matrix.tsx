@@ -1,5 +1,7 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Table } from "@cloudflare/kumo/components/table";
 import { KeyRound, Package, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
@@ -60,16 +62,16 @@ export function ProjectsMatrix({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border">
-      <table className="min-w-full text-sm">
-        <thead>
-          <tr className="border-b bg-muted/40 text-left">
-            <th className="px-4 py-2.5 font-medium">Project</th>
+    <LayerCard className="overflow-x-auto rounded-xl">
+      <Table className="min-w-full text-sm">
+        <Table.Header>
+          <Table.Row className="border-b bg-muted/40 text-left">
+            <Table.Head className="px-4 py-2.5 font-medium">Project</Table.Head>
             {/* The header is the way into an environment root — every project
                 it holds, not just the one on this row. Without it the mount
                 root has no affordance once the rail below is collapsed. */}
             {kvMounts.map((env) => (
-              <th key={env.mount} className="px-3 py-2.5 font-medium">
+              <Table.Head key={env.mount} className="px-3 py-2.5 font-medium">
                 <Link
                   href={secretsHref(env.mount)}
                   title={`Browse everything in ${envName(env.mount)}`}
@@ -78,17 +80,17 @@ export function ProjectsMatrix({
                   <ColorDot color={envColor(env.mount)} className="size-2 shrink-0" />
                   {envName(env.mount)}
                 </Link>
-              </th>
+              </Table.Head>
             ))}
-            <th className="px-3 py-2.5 font-medium">
+            <Table.Head className="px-3 py-2.5 font-medium">
               <span className="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+            </Table.Head>
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
           {projects.map((project) => (
-            <tr key={project.project} className="border-b last:border-0">
-              <td className="px-4 py-3 align-middle">
+            <Table.Row key={project.project} className="border-b last:border-0">
+              <Table.Cell className="px-4 py-3 align-middle">
                 <div className="flex items-start gap-2">
                   <ColorDot color={project.label?.color} className="mt-1.5 size-2.5 shrink-0" />
                   <div className="min-w-0">
@@ -105,11 +107,11 @@ export function ProjectsMatrix({
                     ) : null}
                   </div>
                 </div>
-              </td>
+              </Table.Cell>
               {kvMounts.map((env) => {
                 const present = project.envs.includes(env.mount);
                 return (
-                  <td key={env.mount} className="px-3 py-3 align-middle">
+                  <Table.Cell key={env.mount} className="px-3 py-3 align-middle">
                     {present ? (
                       <Link
                         href={secretsHref(env.mount, project.project)}
@@ -125,10 +127,10 @@ export function ProjectsMatrix({
                         <Plus /> Add
                       </Link>
                     )}
-                  </td>
+                  </Table.Cell>
                 );
               })}
-              <td className="px-2 py-2 align-middle">
+              <Table.Cell className="px-2 py-2 align-middle">
                 <div className="flex justify-end">
                   <Button
                     type="button"
@@ -175,11 +177,11 @@ export function ProjectsMatrix({
                     <Trash2 />
                   </Button>
                 </div>
-              </td>
-            </tr>
+              </Table.Cell>
+            </Table.Row>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </Table.Body>
+      </Table>
+    </LayerCard>
   );
 }

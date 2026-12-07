@@ -1,7 +1,9 @@
 "use client";
 
+import { Textarea } from "@cloudflare/kumo/components/input";
 import { Database, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/copy-button";
@@ -9,7 +11,6 @@ import { QueryError } from "@/components/query-error";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BaoError, baoFetch } from "@/lib/bao-client";
 import { useRevokeLease } from "@/lib/access";
@@ -245,7 +246,7 @@ function Roles({ mount }: { mount: string }) {
             <Field label="Name"><Input value={f.name} onChange={set("name")} className="font-mono" autoFocus /></Field>
             <Field label="Connection (db_name)"><Input value={f.db_name} onChange={set("db_name")} className="font-mono" /></Field>
             <Field label="Creation statement (SQL)">
-              <textarea
+              <Textarea
                 value={f.creation_statements}
                 onChange={(e) => setF((s) => ({ ...s, creation_statements: e.target.value }))}
                 placeholder={'CREATE ROLE "{{name}}" WITH LOGIN PASSWORD \'{{password}}\' VALID UNTIL \'{{expiration}}\';'}

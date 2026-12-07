@@ -34,7 +34,7 @@ test("mobile navigation contains focus and yields Escape to nested dialogs", asy
   await expect(workspace).toBeFocused();
   const search = drawer.getByRole("button", { name: /Search/ });
   await search.press("Enter");
-  await expect(page.getByRole("textbox", { name: "Jump to" })).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Jump to" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(search).toBeFocused();
   await drawer.getByText("Signed in as", { exact: false }).last().click();
@@ -42,7 +42,7 @@ test("mobile navigation contains focus and yields Escape to nested dialogs", asy
   await expect(opener).toBeFocused();
 
   await page.keyboard.press("Control+k");
-  await expect(page.getByRole("textbox", { name: "Jump to" })).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Jump to" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(opener).toBeFocused();
 
@@ -64,7 +64,7 @@ test("guide tabs, AppRole actions and long environment names fit at 320px", asyn
   }));
   await page.goto("/ui2/guides");
   const environment = page.getByRole("combobox", { name: "Environment" });
-  await expect(environment.locator("option:checked")).toContainText(label);
+  await expect(environment).toContainText(label);
   await page.getByRole("button", { name: "AppRole", exact: true }).click();
   const create = page.getByRole("button", { name: "Create it for me" });
   const intro = page.getByText(/^Run once as an admin/);
@@ -81,7 +81,7 @@ test("guide tabs, AppRole actions and long environment names fit at 320px", asyn
   await expect(page.getByRole("tab", { name: "Agent" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("preferences fit at 320px and native selects support keyboard changes", async ({ page }) => {
+test("preferences fit at 320px and select menus support keyboard changes", async ({ page }) => {
   await page.goto("/ui2/settings/preferences");
   const json = page.getByRole("button", { name: "JSON", exact: true });
   const editorCard = json.locator("xpath=ancestor::section");
@@ -89,12 +89,14 @@ test("preferences fit at 320px and native selects support keyboard changes", asy
   await json.press("Enter");
   await expect(json).toHaveAttribute("aria-pressed", "true");
   const toast = page.getByRole("combobox", { name: "Toast duration" });
-  await toast.press("End");
-  await expect(toast).toHaveValue("10000");
+  await toast.press("Enter");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(toast).toHaveText("10 seconds");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("combobox", { name: "Audit log refresh" })).toBeFocused();
   await page.reload();
-  await expect(toast).toHaveValue("10000");
+  await expect(toast).toHaveText("10 seconds");
 });
 
 test("policy navigation keeps the desktop inset and guards the mobile draft", async ({ page }) => {
@@ -112,8 +114,8 @@ test("policy navigation keeps the desktop inset and guards the mobile draft", as
   await name.fill("synthetic-policy");
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("button", { name: /Search/ }).press("Enter");
-  await page.getByRole("textbox", { name: "Jump to" }).fill("Access · Policies");
-  await page.getByRole("textbox", { name: "Jump to" }).press("Enter");
+  await page.getByRole("combobox", { name: "Jump to" }).fill("Access · Policies");
+  await page.getByRole("combobox", { name: "Jump to" }).press("Enter");
   await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: "Discard unsaved changes?" })).toHaveCount(0);
   await page.getByRole("link", { name: "Guides", exact: true }).press("Enter");
@@ -123,8 +125,8 @@ test("policy navigation keeps the desktop inset and guards the mobile draft", as
   await expect(confirm).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Guides", exact: true })).toBeFocused();
   await page.getByRole("button", { name: /Search/ }).press("Enter");
-  await page.getByRole("textbox", { name: "Jump to" }).fill("Settings · Profile");
-  await page.getByRole("textbox", { name: "Jump to" }).press("Enter");
+  await page.getByRole("combobox", { name: "Jump to" }).fill("Settings · Profile");
+  await page.getByRole("combobox", { name: "Jump to" }).press("Enter");
   await expect(confirm.getByRole("button", { name: "Close", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(confirm).toHaveCount(0);
@@ -141,7 +143,8 @@ test("long token role names fit inside the create dialog at 320px", async ({ pag
   await page.goto("/ui2/access/tokens");
   await page.getByRole("button", { name: "Create token" }).click();
   const dialog = page.getByRole("dialog", { name: "Create token" });
-  await dialog.getByRole("combobox", { name: "Role (optional)" }).selectOption(role);
+  await dialog.getByRole("combobox", { name: "Role (optional)" }).click();
+  await page.getByRole("option", { name: role, exact: true }).click();
   const bounds = await dialog.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);

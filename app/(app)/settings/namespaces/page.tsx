@@ -2,6 +2,7 @@
 
 import { Layers, Pencil, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryError } from "@/components/query-error";
@@ -9,7 +10,6 @@ import { ColorDot, LabelEditor } from "@/components/label-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BaoError } from "@/lib/bao-client";
 import { labelKey, useLabels } from "@/lib/labels";
 import { useNamespace } from "@/lib/namespace";

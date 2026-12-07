@@ -1,5 +1,6 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { ArrowLeft, KeyRound, Package, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
@@ -48,10 +49,8 @@ export default function ProjectsPage() {
         className="mb-6"
         actions={
           <>
-            <Link href="/secrets">
-              <Button variant="outline" size="sm">
-                <ArrowLeft /> Secrets
-              </Button>
+            <Link href="/secrets" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              <ArrowLeft className="size-4" /> Secrets
             </Link>
             <Button size="sm" onClick={() => setCreating(true)}>
               <Plus /> New project
@@ -63,10 +62,10 @@ export default function ProjectsPage() {
       {isLoading ? (
         <ul className="grid gap-3 sm:grid-cols-2">
           {Array.from({ length: 4 }).map((_, i) => (
-            <li key={i} className="rounded-xl border bg-card p-4 shadow-sm">
+            <LayerCard render={<li />} key={i} className="rounded-xl p-4 overflow-visible">
               <Skeleton className="mb-3 h-5 w-32" />
               <Skeleton className="h-4 w-48" />
-            </li>
+            </LayerCard>
           ))}
         </ul>
       ) : projects.length === 0 ? (
@@ -78,9 +77,9 @@ export default function ProjectsPage() {
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {projects.map((a) => (
-            <li
+            <LayerCard render={<li />}
               key={a.project}
-              className="flex flex-col gap-3 rounded-xl border bg-card p-4"
+              className="flex flex-col gap-3 rounded-xl p-4 overflow-visible"
             >
               <div className="flex items-start gap-3">
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -156,7 +155,7 @@ export default function ProjectsPage() {
                   </Link>
                 ) : null}
               </div>
-            </li>
+            </LayerCard>
           ))}
         </ul>
       )}

@@ -1,7 +1,5 @@
-import { cn } from "@/lib/utils";
+import { SkeletonLine } from "@cloudflare/kumo/components/loader";
 
 export function Skeleton({ className }: { className?: string }) {
-  return (
-    <div className={cn("animate-pulse rounded-md bg-muted/70", className)} />
-  );
+  return <SkeletonLine className={className} minWidth={100} maxWidth={100} minDuration={1.5} maxDuration={1.5} minDelay={0} maxDelay={0} />;
 }

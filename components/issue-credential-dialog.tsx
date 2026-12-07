@@ -1,9 +1,10 @@
 "use client";
 
-import { useIntegrationOrigin } from "@/lib/transport-context";
 import { CheckCircle2, KeyRound, ShieldAlert } from "lucide-react";
 import * as React from "react";
+import { Label } from "@cloudflare/kumo/components/label";
 
+import { useIntegrationOrigin } from "@/lib/transport-context";
 import { CopyButton } from "@/components/copy-button";
 import { EnvScopePicker, Segmented } from "@/components/env-selector";
 import { PathPicker } from "@/components/path-picker";
@@ -11,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { buildAccessPolicy, type AccessLevel } from "@/lib/access-policy";
 import {
   envIdent,

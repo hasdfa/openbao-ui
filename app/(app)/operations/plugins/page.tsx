@@ -1,12 +1,13 @@
 "use client";
 
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Puzzle } from "lucide-react";
 
 import { usePlugins } from "@/lib/operations";
 
 function Group({ title, items }: { title: string; items: string[] }) {
   return (
-    <div className="rounded-xl border p-4">
+    <LayerCard className="rounded-xl p-4 overflow-visible">
       <h3 className="mb-2 text-sm font-medium capitalize">{title}</h3>
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">None registered.</p>
@@ -20,7 +21,7 @@ function Group({ title, items }: { title: string; items: string[] }) {
           ))}
         </ul>
       )}
-    </div>
+    </LayerCard>
   );
 }
 

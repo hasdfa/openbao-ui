@@ -40,6 +40,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const apply = () => {
       const dark = theme === "dark" || (theme === "system" && systemDark());
       document.documentElement.classList.toggle("dark", dark);
+      document.documentElement.dataset.mode = dark ? "dark" : "light";
       setResolved(dark ? "dark" : "light");
     };
     apply();
