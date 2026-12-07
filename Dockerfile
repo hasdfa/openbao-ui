@@ -39,6 +39,24 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ARG NEXT_PUBLIC_BUILD_REVISION
 RUN pnpm build
 
+# UI only, for an existing OpenBao: `--target ui`, then set OPENBAO_ADDR.
+FROM ${NODE_IMAGE} AS ui
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000 \
+    UI_DB_PATH=/data/ui.db
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/public ./public
+RUN mkdir -p /data \
+  && addgroup -S -g 10001 openbao-ui && adduser -S -u 10001 -G openbao-ui openbao-ui \
+  && chown -R openbao-ui:openbao-ui /data /app
+EXPOSE 3000
+USER 10001:10001
+# Kubernetes sets HOSTNAME to the pod name, which Next.js would bind to.
+ENTRYPOINT ["/bin/sh", "-c", ": \"${OPENBAO_ADDR:?set OPENBAO_ADDR to the OpenBao API address}\"; HOSTNAME=0.0.0.0 exec node server.js"]
+
 # --- Stage 3: runtime (Node + the OpenBao binary) ---------------------------
 FROM ${NODE_IMAGE} AS runner
 WORKDIR /app

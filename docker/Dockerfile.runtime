@@ -16,6 +16,22 @@ ARG LEGACY_OPENBAO_IMAGE=quay.io/openbao/openbao:${LEGACY_OPENBAO_VERSION:-2.6.3
 FROM ${OPENBAO_IMAGE} AS openbao
 FROM ${LEGACY_OPENBAO_IMAGE} AS openbao-legacy
 
+# UI only, for an existing OpenBao: `--target ui`, then set OPENBAO_ADDR.
+FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS ui
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000 \
+    UI_DB_PATH=/data/ui.db
+COPY app/ ./
+RUN mkdir -p /data \
+  && addgroup -S -g 10001 openbao-ui && adduser -S -u 10001 -G openbao-ui openbao-ui \
+  && chown -R openbao-ui:openbao-ui /data /app
+EXPOSE 3000
+USER 10001:10001
+# Kubernetes sets HOSTNAME to the pod name, which Next.js would bind to.
+ENTRYPOINT ["/bin/sh", "-c", ": \"${OPENBAO_ADDR:?set OPENBAO_ADDR to the OpenBao API address}\"; HOSTNAME=0.0.0.0 exec node server.js"]
+
 FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS runner
 WORKDIR /app
 ENV NODE_ENV=production \

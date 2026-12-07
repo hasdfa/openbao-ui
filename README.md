@@ -289,12 +289,42 @@ for the exact artifact.
   publish `:latest` and the current version tags. A manual sync must run from
   the default branch.
 - A UI release starts from a `vX.Y.Z` git tag that matches `package.json`.
-  It publishes only `:X.Y.Z-openbao-<pin>` and fails if that tag exists or
-  GHCR can't confirm it is missing. To build the same release for another
-  OpenBao version, dispatch **Publish image** on the release tag with
+  It publishes only `:X.Y.Z-openbao-<pin>` and the UI-only `:X.Y.Z`. A rerun
+  skips a tag that already exists from the same commit, so it can finish a
+  partial release. It fails if every requested tag exists, an existing tag
+  comes from another commit, or a registry lookup fails. To build the same
+  release for another OpenBao version, dispatch **Publish image** on the release tag with
   `openbao_version`. A non-release build older than the pin publishes only its
   exact `:<version>` tag. Off the default branch, only a build of the pin
   publishes, and only as `:sha-<commit>`.
+- GHCR creates a new package as private. After the first push of
+  `openbao-ui-standalone`, make it public in the package settings and check
+  that an anonymous `docker pull` works.
+
+## UI only, with an existing OpenBao
+
+`ghcr.io/hasdfa/openbao-ui-standalone` runs only the UI and contains no OpenBao
+binary. Point `OPENBAO_ADDR` at your OpenBao API. The container exits if it is
+unset.
+
+```bash
+docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 \
+  -e OPENBAO_ADDR=https://openbao.internal:8200 \
+  -v openbao-ui-data:/data \
+  ghcr.io/hasdfa/openbao-ui-standalone:<version>
+```
+
+- The UI keeps its own settings (labels, roles, branding) in `/data/ui.db`.
+  Mount a volume there. OpenBao's data stays on your server.
+- Tags: `:X.Y.Z` for a UI release (never overwritten), `:latest` and
+  `:sha-<commit>` for `main`.
+- For a private CA, mount the CA bundle and set `NODE_EXTRA_CA_CERTS` to its path.
+- Compatibility and hardened transport work as described above. In compatibility mode
+  the UI proxies `/v1` and `/ui` to `OPENBAO_ADDR`.
+- The audit-log viewer reads a local file. Mount the file written by your
+  `file` audit device and set `AUDIT_LOG_PATH` to its path, or the page reports
+  no audit log.
+- To build it locally: `docker build --target ui -t openbao-ui-standalone .`
 
 ## coss ui
 
