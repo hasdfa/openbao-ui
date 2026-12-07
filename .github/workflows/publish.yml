@@ -3,10 +3,10 @@ name: Publish image
 # Builds the single OpenBao + UI image and publishes it to GitHub Packages
 # (ghcr.io). The image embeds a specific OpenBao version and is tagged to match
 # it (tag parity): e.g. OpenBao 2.5.5 -> ghcr.io/<repo>:2.5.5, :2.5, :2, :latest
-# — the same tags OpenBao itself publishes — plus an immutable :sha-<commit>.
-# Those parity tags float to the newest UI build. A UI release (a `vX.Y.Z` git
-# tag) also gets an immutable :X.Y.Z-openbao-2.5.5;
-# dispatch this workflow on the release tag to build it for other OpenBao lines.
+# — the same tags OpenBao itself publishes — plus a per-commit :sha-<commit>.
+# Those parity tags float with the default branch and sync. A UI release (a
+# `vX.Y.Z` git tag) publishes only an immutable :X.Y.Z-openbao-2.5.5; dispatch
+# this workflow on the release tag to build it for other OpenBao versions.
 #
 # The OpenBao version comes from the repo's `.openbao-version` pin, or from the
 # `openbao_version` input when this workflow is called/dispatched for a specific
@@ -67,6 +67,10 @@ jobs:
     permissions:
       contents: read
       packages: write # required to push to GHCR
+    # Runs for the same release tag queue, so two can't both pass the guard.
+    concurrency:
+      group: publish-${{ github.ref_type == 'tag' && github.ref || github.run_id }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -88,6 +92,9 @@ jobs:
           TARGET_OPENBAO_IMAGE: ${{ inputs.openbao_image }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MAKE_LATEST: ${{ inputs.make_latest }}
+          # Read-only registry lookups for the release guard; no docker login yet.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
           pin_version="$(cat .openbao-version)"
@@ -110,47 +117,44 @@ jobs:
           fi
           major="${version%%.*}"; minor="${version#*.}"; minor="${minor%%.*}"
           img="${REGISTRY}/${IMAGE_NAME}"
-          # tag parity with OpenBao: full, major.minor, major. A build for an
-          # older OpenBao line than the pin must not take over :major or :latest.
-          tags="${img}:${version},${img}:${major}.${minor}"
-          older="false"
-          if [ "$(printf '%s\n%s\n' "$version" "$pin_version" | sort -V | tail -1)" != "$version" ]; then
-            older="true"
-          else
-            tags="${tags},${img}:${major}"
-          fi
-          # Immutable provenance tag: only for a build of the commit's own pin. A
-          # sync build (openbao_version input) of the same commit must not
-          # re-point it at a different OpenBao; that silently swapped a
-          # deployed tag for an incompatible build once.
-          if [ "$version" = "$pin_version" ] && [ "$image" = "$pin_image" ]; then
-            tags="${tags},${img}:sha-$(echo "${GITHUB_SHA}" | cut -c1-12)"
-          fi
-          # latest: on a push to the default branch, or when a caller asks for it
-          latest="false"
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
-            latest="true"
-          fi
-          if [ "$MAKE_LATEST" = "true" ] && [ "$GITHUB_EVENT_NAME" != "push" ]; then
-            latest="true"
-          fi
-          if [ "$latest" = "true" ] && [ "$older" = "false" ]; then tags="${tags},${img}:latest"; fi
-          # UI release: <ui>-openbao-<version>, pushed last, so a rerun that finds
-          # it published knows every other tag was pushed before it.
+          newest="$(printf '%s\n%s\n' "$version" "$pin_version" | sort -V | tail -1)"
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            ui_version="${GITHUB_REF_NAME#v}"
-            if [[ ! "$ui_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            # UI release: only the exact <ui>-openbao-<version> pair. Rolling tags
+            # follow the default branch and sync, so a backfill can't move them.
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "::error::Release tag '$GITHUB_REF_NAME' must be vMAJOR.MINOR.PATCH"; exit 1
             fi
+            ui_version="${GITHUB_REF_NAME#v}"
             pkg_version="$(node -p 'require("./package.json").version')"
             if [ "$ui_version" != "$pkg_version" ]; then
               echo "::error::Release tag $GITHUB_REF_NAME does not match package.json version $pkg_version"; exit 1
             fi
-            release_tag="${img}:${ui_version}-openbao-${version}"
-            if docker manifest inspect "$release_tag" >/dev/null 2>&1; then
-              echo "::error::${release_tag} is already published and must not be overwritten"; exit 1
+            tags="${img}:${ui_version}-openbao-${version}"
+            state="$(.github/scripts/ghcr-tag-state.sh "$tags")"
+            if [ "$state" != "missing" ]; then
+              echo "::error::${tags} is already published and must not be overwritten"; exit 1
             fi
-            tags="${tags},${release_tag}"
+          else
+            # Tag parity with OpenBao: full, major.minor, major. A build older than
+            # the pin gets only its exact tag, so no rolling tag moves backward.
+            tags="${img}:${version}"
+            if [ "$newest" = "$version" ]; then tags="${tags},${img}:${major}.${minor},${img}:${major}"; fi
+            # Provenance tag: only for a build of the commit's own pin. A sync
+            # build (openbao_version input) of the same commit must not re-point
+            # it at a different OpenBao; that silently swapped a deployed tag for
+            # an incompatible build once.
+            if [ "$version" = "$pin_version" ] && [ "$image" = "$pin_image" ]; then
+              tags="${tags},${img}:sha-${GITHUB_SHA:0:12}"
+            fi
+            # latest: on a push to the default branch, or when a caller asks for it
+            latest="false"
+            if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+              latest="true"
+            fi
+            if [ "$MAKE_LATEST" = "true" ] && [ "$GITHUB_EVENT_NAME" != "push" ]; then
+              latest="true"
+            fi
+            if [ "$latest" = "true" ] && [ "$newest" = "$version" ]; then tags="${tags},${img}:latest"; fi
           fi
           {
             echo "version=${version}"

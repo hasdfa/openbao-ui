@@ -262,12 +262,14 @@ version, and UI releases add the UI version:
 | Our image (`ghcr.io/hasdfa/openbao-ui`) | Embedded OpenBao | UI | Moves? |
 | --- | --- | --- | --- |
 | `:0.2.0-openbao-2.7.3` | `2.7.3` | release `v0.2.0` | never |
-| `:2.7.3`, `:2.7`, `:2` | `2.7.3` | newest `main` | yes |
-| `:latest` | newest released OpenBao | newest `main` | yes |
-| `:sha-<commit>` | the commit's pin | that commit | never |
+| `:2.7.3`, `:2.7`, `:2` | `2.7.3` | last `main` or sync build | yes |
+| `:latest` | newest released OpenBao | last `main` or sync build | yes |
+| `:sha-<commit>` | the commit's pin | that commit | on a rebuild |
 
 Pin a `<ui>-openbao-<version>` tag (or a digest) in production. The OpenBao-only
 tags follow `main`, so a UI change can land under a tag you already deployed.
+`:sha-<commit>` names the source commit; a rerun rebuilds it, so pin a digest
+for the exact artifact.
 
 - **`.openbao-version`** records the release version and **`.openbao-image`**
   records its upstream digest. Both Dockerfiles default to that digest.
@@ -284,10 +286,11 @@ tags follow `main`, so a UI change can land under a tag you already deployed.
   the PR. A retry verifies and reuses the branch. Pushes to `main` also
   publish `:latest` and the current version tags.
 - A UI release starts from a `vX.Y.Z` git tag that matches `package.json`.
-  It publishes `:X.Y.Z-openbao-<pin>` and refuses to overwrite one that
-  exists. To build the same release for another OpenBao line, dispatch
-  **Publish image** on the release tag with `openbao_version`. A build older
-  than the pin does not move `:<major>` or `:latest`.
+  It publishes only `:X.Y.Z-openbao-<pin>` and fails if that tag exists or
+  GHCR can't confirm it is missing. To build the same release for another
+  OpenBao version, dispatch **Publish image** on the release tag with
+  `openbao_version`. A non-release build older than the pin publishes only its
+  exact `:<version>` tag.
 
 ## coss ui
 
