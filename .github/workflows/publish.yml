@@ -52,6 +52,7 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }} # -> ghcr.io/hasdfa/openbao-ui
+  NEXT_PUBLIC_BUILD_REVISION: ${{ github.sha }}
 
 permissions: {}
 
