@@ -13,6 +13,7 @@ import { ThemeToggle } from "@/components/theme";
 import { useCan } from "@/lib/acl";
 import { useMounts } from "@/lib/kv";
 import { BASE_PATH } from "@/lib/base-path";
+import { useTransport } from "@/lib/transport-context";
 import { cn } from "@/lib/utils";
 
 export function AppSidebar({
@@ -24,6 +25,7 @@ export function AppSidebar({
   onNavigate: () => void;
   closeButton: React.Ref<HTMLButtonElement>;
 }) {
+  const { hardened } = useTransport();
   const pathname = usePathname();
   const rel = pathname.replace(new RegExp(`^${BASE_PATH}`), "") || "/";
   const can = useCan();
@@ -100,14 +102,14 @@ export function AppSidebar({
 
         {/* Escape the basePath with a plain <a> so this points at OpenBao's
             stock UI (/ui) rather than /ui2/ui. */}
-        <a
+        {!hardened && <a
           href="/ui"
           onClick={onNavigate}
           className="group/nav flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground transition-all duration-150 hover:bg-sidebar-accent hover:text-foreground"
         >
           <ExternalLink className="size-4 text-muted-foreground transition-colors group-hover/nav:text-foreground" />
           Classic UI
-        </a>
+        </a>}
       </nav>
 
       <SessionBar displayName={displayName} />

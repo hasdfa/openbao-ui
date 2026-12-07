@@ -1,5 +1,6 @@
 "use client";
 
+import { useIntegrationOrigin } from "@/lib/transport-context";
 import { CheckCircle2, KeyRound, ShieldAlert } from "lucide-react";
 import * as React from "react";
 
@@ -19,7 +20,7 @@ import {
   type IssuedCred,
 } from "@/lib/project-credentials";
 import { resolveEnvs, type EnvSelector } from "@/lib/access-roles";
-import { buildSnippets } from "@/lib/guides";
+import { cliEnvironment, shellArg } from "@/lib/guides";
 
 const LEVELS: AccessLevel[] = ["viewer", "editor"];
 
@@ -111,7 +112,7 @@ export function IssueCredentialDialog({
               <CredRow label="role_id" value={c.roleId} />
               <CredRow label="secret_id" value={c.secretId} />
               <Disclosure label="Use it in your app" className="mt-2">
-                <Snippet path={examplePath(paths)} env={c.env} mount={c.mount} roleId={c.roleId} secretId={c.secretId} />
+                <Snippet path={[c.target.envPath, examplePath(paths)].filter(Boolean).join("/")} credential={c} />
               </Disclosure>
             </div>
           ))}
@@ -216,28 +217,17 @@ function examplePath(paths: string[]): string {
   return first.endsWith("*") ? `${first.slice(0, -1)}<secret>` : first;
 }
 
-function Snippet({
-  path,
-  env,
-  mount,
-  roleId,
-  secretId,
-}: {
-  path: string;
-  env: string;
-  mount: string;
-  roleId: string;
-  secretId: string;
-}) {
-  const addr = typeof window !== "undefined" ? window.location.origin : "https://openbao.example.com";
-  // env is the per-env identity; for mount-per-env it equals the KV mount name
-  const code = `export BAO_ADDR="${addr}"
-export ROLE_ID="${roleId}"
-export SECRET_ID="${secretId}"
-export BAO_TOKEN=$(bao write -field=token auth/${mount}/login \\
+function Snippet({ path, credential }: { path: string; credential: IssuedCred }) {
+  const addr = useIntegrationOrigin();
+  if (!addr) return <p>Ask your operator to configure OPENBAO_UI_API_URL for CLI access.</p>;
+  const { namespace, mount, target, roleId, secretId } = credential;
+  const code = `${cliEnvironment(addr, namespace)}
+export ROLE_ID=${shellArg(roleId)}
+export SECRET_ID=${shellArg(secretId)}
+export BAO_TOKEN=$(bao write -field=token ${shellArg(`auth/${mount}/login`)} \\
   role_id="$ROLE_ID" secret_id="$SECRET_ID")
 
-bao kv get -mount=${env} ${path}`;
+bao kv get -mount=${shellArg(target.mount)} ${shellArg(path)}`;
   return (
     <div className="overflow-hidden rounded-md border bg-card">
       <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-1.5">

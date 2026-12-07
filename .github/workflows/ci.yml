@@ -88,7 +88,11 @@ jobs:
       - name: Run smoke tests
         env:
           E2E_BASE_URL: http://localhost:3000
+          E2E_TRANSPORT: compatibility
         run: pnpm e2e
+
+      - name: Test hardened transport on the same image
+        run: docker/test-hardened-transport.sh openbao-ui:ci
 
       # Volumes from pre-raft images must come up on this one with their data.
       - name: Storage migration from `file`

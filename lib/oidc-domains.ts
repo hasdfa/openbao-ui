@@ -14,6 +14,8 @@ export type OidcDomainRoute = {
 };
 
 export type OidcDomainRoles = {
+  /** Existing mappings without a namespace apply to root. */
+  namespace?: string;
   mount: string;
   roles: OidcDomainRoute[];
   /** Unrestricted catch-all OIDC role name. Unknown emails use this. */
@@ -189,33 +191,29 @@ export function safeAuthMount(raw: string | undefined): string | null {
 export function resolveOidcStartRole(opts: {
   spec: OidcDomainRoles | undefined;
   mount: string;
+  namespace?: string;
   email?: string;
   role?: string;
-}): { role?: string; hd?: string } | { error: string } {
-  if (opts.spec) {
-    const specMount = safeAuthMount(opts.spec.mount);
-    if (!specMount) return { error: "Sign-in is misconfigured." };
-    if (specMount !== opts.mount) {
-      return { role: opts.role };
-    }
-  }
-  const spec =
-    opts.spec && safeAuthMount(opts.spec.mount) === opts.mount ? opts.spec : undefined;
+}): { role?: string; hd?: string } | { error: string; needsEmail?: true } {
+  const spec = opts.spec;
+  if (!spec || (spec.namespace ?? "") !== (opts.namespace ?? "")) return { role: opts.role };
+  const specMount = safeAuthMount(spec.mount);
+  if (!specMount) return { error: "Sign-in is misconfigured." };
+  if (specMount !== opts.mount) return { role: opts.role };
   if (opts.email) {
-    if (!spec) return { role: opts.role };
     return resolveGoogleLogin(opts.email, spec.roles ?? [], spec.fallbackRole);
   }
   const allowed = new Set([
-    ...(spec?.roles ?? []).map((r) => r.role),
-    ...(spec?.fallbackRole ? [spec.fallbackRole] : []),
+    ...(spec.roles ?? []).map((r) => r.role),
+    ...(spec.fallbackRole ? [spec.fallbackRole] : []),
   ]);
-  if (!spec || allowed.size === 0) return { role: opts.role };
+  if (allowed.size === 0) return { role: opts.role };
   if (opts.role) {
     if (!allowed.has(opts.role)) return { error: "Unknown sign-in role." };
     return { role: opts.role };
   }
   if (allowed.size === 1) return { role: [...allowed][0] };
-  return { error: "Work email is required." };
+  return { error: "Work email is required.", needsEmail: true };
 }
 
 export function emailGlobs(domains: string[]): string[] {

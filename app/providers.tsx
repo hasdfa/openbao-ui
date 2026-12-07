@@ -14,6 +14,7 @@ import { BaoError } from "@/lib/bao-client";
 import { toLogin } from "@/lib/login-redirect";
 import { NamespaceProvider } from "@/lib/namespace";
 import { PreferencesProvider } from "@/lib/preferences";
+import { TransportContext } from "@/lib/transport-context";
 import { toast } from "@/lib/toast";
 
 function formatError(err: unknown): string {
@@ -22,7 +23,7 @@ function formatError(err: unknown): string {
   return "Something went wrong";
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({ children, transport }: { children: React.ReactNode; transport: React.ContextType<typeof TransportContext> }) {
   const [client] = React.useState(
     () =>
       new QueryClient({
@@ -61,7 +62,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={client}>
       <ThemeProvider>
         <PreferencesProvider>
-          <NamespaceProvider>{children}</NamespaceProvider>
+          <TransportContext.Provider value={transport}>
+            <NamespaceProvider>{children}</NamespaceProvider>
+          </TransportContext.Provider>
           <Toaster />
         </PreferencesProvider>
       </ThemeProvider>

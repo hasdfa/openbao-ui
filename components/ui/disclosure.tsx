@@ -72,7 +72,7 @@ export function Disclosure({
         <div
           className={cn(
             "min-h-0 transition-opacity duration-200 ease-out",
-            !(open && settled) && "overflow-hidden",
+            !(open && settled) && "overflow-clip",
             !open && "opacity-0",
           )}
         >

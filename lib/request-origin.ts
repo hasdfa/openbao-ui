@@ -1,46 +1,35 @@
-import type { NextRequest } from "next/server";
+import { hardenedTransport } from "@/lib/transport";
 
-/**
- * Optional hard override for the app's public origin, e.g.
- * `OPENBAO_UI_PUBLIC_URL=https://bao.example.com`. Set this when the app sits
- * behind a proxy/load balancer that doesn't pass Host / X-Forwarded-* reliably,
- * or whenever you want one fixed redirect URI regardless of how a request
- * arrives. Only the origin (scheme://host[:port]) is used — any path is ignored.
- * An unparseable value is ignored so a typo can't silently break sign-in.
- */
+/** Pin the browser-facing origin behind TLS termination or a host-rewriting proxy. */
 export function configuredOrigin(): string | undefined {
   const raw = process.env.OPENBAO_UI_PUBLIC_URL?.trim();
   if (!raw) return undefined;
-  try {
-    return new URL(raw).origin;
-  } catch {
-    return undefined;
+  const url = new URL(raw);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+      (process.env.NODE_ENV === "production" && url.protocol === "http:" &&
+        !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
+    throw new Error("Invalid OPENBAO_UI_PUBLIC_URL");
   }
+  return url.origin;
 }
 
-/**
- * The browser-facing origin of an incoming request, e.g. "http://localhost:3000"
- * or "https://bao.example.com".
- *
- * Precedence: the OPENBAO_UI_PUBLIC_URL override (if set) wins; otherwise derive
- * it from the forwarded/Host headers.
- *
- * Why not just `new URL(req.url).origin`? In the single-image deployment Next.js
- * runs as a standalone server bound to `HOSTNAME=0.0.0.0:3000`, so `req.url`
- * carries that *internal* bind address ("https://0.0.0.0:3000") — NOT the host
- * the user actually typed. The OIDC `redirect_uri` has to match the origin the
- * role's `allowed_redirect_uris` (and the Google OAuth client) were registered
- * with, which is the browser's `window.location.origin`. So fall back to the
- * forwarded/Host headers, which faithfully carry the browser-facing host.
- */
-export function requestOrigin(req: NextRequest): string {
-  const override = configuredOrigin();
-  if (override) return override;
-  const h = req.headers;
-  const host = h.get("x-forwarded-host")?.split(",")[0]?.trim() || h.get("host")?.trim();
-  if (!host) return new URL(req.url).origin;
-  const proto =
-    h.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
-    new URL(req.url).protocol.replace(/:$/, "");
-  return `${proto}://${host}`;
+export function requestOrigin(req: Request): string {
+  const origin = configuredOrigin();
+  if (origin) return origin;
+  const url = new URL(req.url);
+  const compat = !hardenedTransport();
+  const forwardedHost = compat && req.headers.get("x-forwarded-host")?.split(",", 1)[0].trim();
+  const forwardedProto = compat && req.headers.get("x-forwarded-proto")?.split(",", 1)[0].trim();
+  const authority = forwardedHost || req.headers.get("host") || url.host;
+  const scheme = forwardedProto || url.protocol.slice(0, -1);
+  if (scheme !== "https" && scheme !== "http") throw new Error("Invalid scheme");
+  if (!/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?$/i.test(authority)) throw new Error("Invalid Host");
+  return new URL(`${scheme}://${authority}`).origin;
+}
+
+export function oidcOrigin(req: Request): string {
+  if (hardenedTransport() && !configuredOrigin()) {
+    throw new Error("Set OPENBAO_UI_PUBLIC_URL for OIDC sign-in in hardened mode.");
+  }
+  return requestOrigin(req);
 }

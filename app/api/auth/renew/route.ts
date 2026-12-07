@@ -19,10 +19,13 @@ export async function POST(req: Request) {
     await setToken(res.auth.client_token || token, ttl);
     return NextResponse.json({ ttl });
   } catch (err) {
-    const msg =
-      err instanceof OpenBaoRequestError
-        ? err.errors.join(", ")
-        : "Renew failed";
-    return NextResponse.json({ error: msg }, { status: 400 });
+    if (err instanceof OpenBaoRequestError && err.status === 403) {
+      // A policy may deny renew-self on an otherwise valid token.
+      return NextResponse.json({ error: "Renewal denied" }, { status: 403 });
+    }
+    if (err instanceof OpenBaoRequestError && err.status === 400) {
+      return NextResponse.json({ error: "Token cannot be renewed" }, { status: 400 });
+    }
+    return NextResponse.json({ error: "Could not renew with OpenBao" }, { status: 502 });
   }
 }

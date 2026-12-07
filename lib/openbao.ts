@@ -1,3 +1,5 @@
+import { readBoundedBody } from "@/lib/request-body";
+
 /**
  * Server-side OpenBao client. Used by BFF route handlers and Server
  * Components only — the token never reaches the browser as JS-readable state.
@@ -42,20 +44,32 @@ type RequestOptions = {
   namespace?: string;
 };
 
+/** HA standbys must forward internally or sit behind an active-only Service. */
+export async function fetchOpenBao(url: string, init: RequestInit) {
+  const res = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel();
+    const message = "OpenBao redirected the request. Point OPENBAO_ADDR at the active service or enable standby request forwarding.";
+    console.warn(message);
+    throw new OpenBaoRequestError(502, [message]);
+  }
+  return res;
+}
+
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { method = "GET", token, body, namespace } = opts;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token) headers["X-Vault-Token"] = token;
   if (namespace) headers["X-Vault-Namespace"] = namespace;
 
-  const res = await fetch(`${OPENBAO_ADDR}/v1/${path.replace(/^\/+/, "")}`, {
+  const res = await fetchOpenBao(`${OPENBAO_ADDR}/v1/${path.replace(/^\/+/, "")}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     cache: "no-store",
   });
 
-  const text = await res.text();
+  const text = (await readBoundedBody(res, 1024 * 1024)).toString("utf8");
   const data = parseJsonSafe(text);
 
   if (!res.ok) {
@@ -109,8 +123,8 @@ export type MountsResponse = {
 
 export const openbao = {
   /** Validate a raw token and return its metadata. */
-  lookupSelf: (token: string) =>
-    request<TokenLookup>("auth/token/lookup-self", { token }),
+  lookupSelf: (token: string, namespace?: string) =>
+    request<TokenLookup>("auth/token/lookup-self", { token, namespace }),
 
   /** Username/password login -> returns a client token in `auth`. */
   userpassLogin: (mount: string, username: string, password: string, namespace?: string) =>
@@ -141,10 +155,12 @@ export const openbao = {
     role: string | undefined,
     redirectUri: string,
     clientNonce: string,
+    namespace?: string,
   ) =>
     request<{ data: { auth_url: string } }>(`auth/${mount}/oidc/auth_url`, {
       method: "POST",
       body: { role, redirect_uri: redirectUri, client_nonce: clientNonce },
+      namespace,
     }),
 
   /** OIDC: exchange the callback code/state for a client token. */
@@ -153,14 +169,20 @@ export const openbao = {
     state: string,
     code: string,
     clientNonce: string,
+    namespace?: string,
   ) =>
     request<AuthResponse>(
       `auth/${mount}/oidc/callback?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}&client_nonce=${encodeURIComponent(clientNonce)}`,
+      { namespace },
     ),
 
   /** Renew the current token; returns the new lease duration. */
   renewSelf: (token: string) =>
     request<AuthResponse>("auth/token/renew-self", { method: "POST", token }),
+
+  publicMounts: (namespace?: string) => request<{ data: { auth?: Record<string, { type: string; description?: string }> } }>(
+    "sys/internal/ui/mounts", { namespace },
+  ),
 
   /** Unauthenticated: current seal status of the instance. */
   sealStatus: () => request<SealStatus>("sys/seal-status"),

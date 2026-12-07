@@ -1,10 +1,13 @@
 # Deployment security
 
-Run the combined image behind an HTTPS reverse proxy. Forward the public host
-and scheme from the proxy, and set `OPENBAO_UI_PUBLIC_URL` to the canonical
+Run the combined image behind an HTTPS reverse proxy. Allow-list public hosts,
+overwrite client-supplied forwarded host and scheme headers, and restrict
+direct access to the UI listener. Set `OPENBAO_UI_PUBLIC_URL` to the canonical
 origin, such as `https://bao.example.com`. Keep that origin in sync with your
-OIDC provider's redirect allow-list. Apply login rate limits at the reverse
-proxy using a client address established by a trusted proxy.
+OIDC provider's redirect allow-list. Apply shared ingress limits to
+`/ui2/api/auth/login` and `/ui2/api/auth/oidc/start` using a client address
+established by a trusted proxy. Generic OIDC starts have no local user identity
+until the provider authenticates the user.
 
 The production Compose file publishes port 3000 on host loopback. The image
 runs as the non-root `bao` user. Compose enables an init process, drops Linux

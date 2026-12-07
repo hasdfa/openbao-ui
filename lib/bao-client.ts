@@ -28,7 +28,7 @@ export class BaoError extends Error {
   }
 }
 
-function responseError(status: number, data: unknown): BaoError {
+export function responseError(status: number, data: unknown): BaoError {
   if (data && typeof data === "object") {
     if ("errors" in data && Array.isArray(data.errors) && data.errors.length &&
         data.errors.every((error) => typeof error === "string")) {

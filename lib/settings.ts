@@ -18,7 +18,6 @@ export type TokenSelf = {
   renewable: boolean;
   orphan: boolean;
   path: string;
-  meta: Record<string, string> | null;
 };
 
 export function useTokenSelf() {

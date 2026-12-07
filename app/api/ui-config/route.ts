@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { getConfig, setConfig } from "@/lib/db";
+import { loginNamespace } from "@/lib/login-namespace";
 import { metadataResponse } from "@/lib/metadata-response";
 import { isStringArray } from "@/lib/metadata-validation";
 import {
@@ -40,6 +41,8 @@ function parseOidcDomainRoles(
     return { error: "oidcDomainRoles must be an object" };
   }
   const value = raw as Record<string, unknown>;
+  const namespace = loginNamespace(value.namespace);
+  if (namespace === null) return { error: "oidcDomainRoles.namespace is invalid" };
   const mount = safeAuthMount(typeof value.mount === "string" ? value.mount : "");
   if (!mount) return { error: "oidcDomainRoles.mount is invalid" };
   const rolesIn = Array.isArray(value.roles) ? value.roles : null;
@@ -57,7 +60,7 @@ function parseOidcDomainRoles(
   }
   const fallbackRole =
     typeof value.fallbackRole === "string" ? safeBaoName(value.fallbackRole) ?? undefined : undefined;
-  return { spec: { mount, roles, fallbackRole } };
+  return { spec: { ...(namespace ? { namespace } : {}), mount, roles, fallbackRole } };
 }
 
 const CONFIG_KEY = "ui";

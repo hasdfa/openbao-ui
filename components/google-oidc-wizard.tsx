@@ -143,7 +143,7 @@ export function GoogleOidcWizard({
       }
 
       const previous = uiConfig.data?.oidcDomainRoles;
-      if (previous && safeAuthMount(previous.mount) === m) {
+      if (previous && (previous.namespace ?? "") === namespace && safeAuthMount(previous.mount) === m) {
         const keep = new Set(plan.roles.map((r) => r.name));
         const stale = [
           ...(previous.roles ?? []).map((r) => r.role),
@@ -186,6 +186,7 @@ export function GoogleOidcWizard({
       await setUiConfig.mutateAsync({
         ...(makeDefault ? { defaultLoginMethod: m } : {}),
         oidcDomainRoles: {
+          namespace,
           mount: m,
           roles: plan.domainRoutes,
           fallbackRole: plan.fallbackRole,

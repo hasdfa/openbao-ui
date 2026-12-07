@@ -13,7 +13,9 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       BAO_DEV: "0"
+      OPENBAO_UI_TRANSPORT: ${OPENBAO_UI_TRANSPORT:-compatibility}
       OPENBAO_UI_PUBLIC_URL: ${OPENBAO_UI_PUBLIC_URL:-}
+      OPENBAO_UI_API_URL: ${OPENBAO_UI_API_URL:-}
       BAO_SEAL_STATIC_KEY:
     volumes:
       - openbao-data:/bao/file
