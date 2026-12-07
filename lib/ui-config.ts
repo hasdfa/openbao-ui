@@ -46,8 +46,11 @@ export function useUiConfig() {
     queryKey: ["ui-config"],
     queryFn: async (): Promise<UiConfig> => {
       const res = await fetch(`${API_BASE}/ui-config`);
-      const data = await readApiJson<{ config?: UiConfig }>(res);
-      return data.config ?? {};
+      const { config } = await readApiJson<{ config: UiConfig }>(res);
+      if (!config || typeof config !== "object" || Array.isArray(config)) {
+        throw new Error("Could not read login settings");
+      }
+      return config;
     },
     staleTime: 60_000,
   });

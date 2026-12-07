@@ -20,6 +20,21 @@ async function login(page: Page) {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 }
 
+test("login settings wait for a successful read before allowing edits", async ({ page }) => {
+  await login(page);
+  let available = false;
+  await page.route("**/ui2/api/ui-config", (route) => route.fulfill(available
+    ? { json: { config: { branding: { title: "Existing login title" } } } }
+    : { status: 503, json: { errors: ["UI metadata storage is unavailable"] } }));
+  await page.goto("/ui2/settings/login");
+  await expect(page.getByRole("alert").filter({ hasText: "storage is unavailable" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  available = true;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByPlaceholder("Sign in to OpenBao")).toHaveValue("Existing login title");
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+});
+
 async function mockSecret(page: Page, state: MockState) {
   let releaseData: (() => void) | undefined;
   const dataGate = new Promise<void>((resolve) => {

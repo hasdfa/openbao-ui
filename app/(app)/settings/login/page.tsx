@@ -10,7 +10,7 @@ import { useUiConfig, useSetUiConfig } from "@/lib/ui-config";
 // Login-page customization, stored in the BFF UI-config store and read by the
 // (unauthenticated) login page. Operator-only writes are enforced server-side.
 export default function LoginSettingsPage() {
-  const { data: cfg, isLoading } = useUiConfig();
+  const { data: cfg, isLoading, error, refetch } = useUiConfig();
   const save = useSetUiConfig();
 
   const [title, setTitle] = React.useState("");
@@ -40,6 +40,13 @@ export default function LoginSettingsPage() {
 
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : error || !cfg ? (
+        <div className="flex items-center gap-3">
+          <p role="alert" className="text-sm text-destructive">
+            {error?.message ?? "Could not load login settings."}
+          </p>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
       ) : (
         <form
           className="flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-sm"

@@ -125,5 +125,25 @@ describe("metadata route boundaries", () => {
     const response = await credentials.PUT(req);
     expect(await response.json()).toEqual({ creds: [definition] });
     expect(mocks.write).toHaveBeenCalledWith("project-credentials::team", [definition]);
+    mocks.read.mockReturnValue([{ ...definition, secretId: "test", roles: [{ ...role, roleId: "test" }] }]);
+    expect(await (await credentials.GET(request())).json()).toEqual({ creds: [definition] });
+    mocks.read.mockReturnValue([definition, null]);
+    expect((await credentials.GET(request())).status).toBe(503);
+  });
+
+  it("rejects read-only and unrecognized config keys before writing", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    for (const key of ["publicUrl", "oidcNeedsEmail", "other"]) {
+      const req = new NextRequest(request().url, { method: "PUT", body: JSON.stringify({ [key]: true }) });
+      expect((await config.PUT(req)).status).toBe(400);
+    }
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("accepts JSON encoded with a UTF-8 byte order mark", async () => {
+    const req = new NextRequest(request().url, {
+      method: "PUT", headers: { "x-vault-namespace": "team" }, body: '\uFEFF{"dismissed":true}',
+    });
+    expect((await onboarding.PUT(req)).status).toBe(200);
   });
 });

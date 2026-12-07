@@ -62,6 +62,7 @@ function parseOidcDomainRoles(
 
 const CONFIG_KEY = "ui";
 const BRANDING_KEYS = new Set(["title", "subtitle", "logoUrl", "accent"]);
+const WRITABLE_KEYS = new Set(["branding", "defaultLoginMethod", "hideTokenLogin", "loginMethodOrder", "oidcDomainRoles"]);
 
 type UiConfig = Record<string, unknown>;
 
@@ -110,6 +111,9 @@ export async function PUT(req: NextRequest) {
 
   const body = await readJsonObject(req, 16 * 1024);
   if (body instanceof Response) return body;
+  if (Object.keys(body).some((key) => !WRITABLE_KEYS.has(key))) {
+    return NextResponse.json({ errors: ["unknown or read-only login setting"] }, { status: 400 });
+  }
   const { branding, defaultLoginMethod, hideTokenLogin, loginMethodOrder } = body;
   if ((branding != null && (!isJsonObject(branding) ||
       !Object.entries(branding).every(([key, value]) => BRANDING_KEYS.has(key) && typeof value === "string"))) ||

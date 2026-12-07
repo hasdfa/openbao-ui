@@ -34,7 +34,7 @@ export function isJsonObject(value: unknown): value is Record<string, unknown> {
 
 export async function readJsonObject(req: Request, limit: number) {
   try {
-    const value: unknown = JSON.parse((await readBoundedBody(req, limit)).toString("utf8"));
+    const value: unknown = JSON.parse(new TextDecoder().decode(await readBoundedBody(req, limit)));
     if (isJsonObject(value)) return value;
   } catch (error) {
     if (error instanceof BodyTooLargeError) {

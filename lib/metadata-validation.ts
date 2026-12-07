@@ -36,7 +36,7 @@ export function isRoleTemplate(value: unknown): value is RoleTemplate {
 }
 
 /** Keep only definition fields, including inside the environment and role records. */
-export function projectCredential(value: unknown): ProjectCredential | null {
+function projectCredential(value: unknown): ProjectCredential | null {
   if (!isJsonObject(value) || !isName(value.project) || !isLevel(value.level)) return null;
   if (typeof value.mount !== "string" || !value.mount || !safeAuthMount(value.mount)) return null;
   if (!isStringArray(value.paths) || !Array.isArray(value.roles)) return null;
@@ -55,4 +55,15 @@ export function projectCredential(value: unknown): ProjectCredential | null {
     project: value.project, level: value.level, env, mount: value.mount,
     ttl: value.ttl, paths: value.paths, roles, createdAt: value.createdAt,
   };
+}
+
+export function projectCredentials(value: unknown): ProjectCredential[] | null {
+  if (!Array.isArray(value)) return null;
+  const credentials: ProjectCredential[] = [];
+  for (const entry of value) {
+    const definition = projectCredential(entry);
+    if (!definition) return null;
+    credentials.push(definition);
+  }
+  return credentials;
 }

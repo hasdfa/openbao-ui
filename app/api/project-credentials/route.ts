@@ -4,8 +4,7 @@ import { isCrossSiteRequest } from "@/lib/csrf";
 import { getConfig, setConfig } from "@/lib/db";
 import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
-import { projectCredential } from "@/lib/metadata-validation";
-import { safeAuthMount, safeBaoName } from "@/lib/oidc-domains";
+import { projectCredentials } from "@/lib/metadata-validation";
 import { readJsonObject } from "@/lib/request-body";
 import { requireOperator } from "@/lib/ui-admin";
 
@@ -25,7 +24,11 @@ export async function GET(req: NextRequest) {
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  return metadataResponse(() => ({ creds: getConfig<unknown[]>(key(ns)) ?? [] }));
+  return metadataResponse(() => {
+    const creds = projectCredentials(getConfig(key(ns)) ?? []);
+    if (!creds) throw new Error("Unreadable project credential list");
+    return { creds };
+  });
 }
 
 export async function PUT(req: NextRequest) {
@@ -39,11 +42,8 @@ export async function PUT(req: NextRequest) {
   if (denied) return denied;
   const body = await readJsonObject(req, 2 * 1024 * 1024);
   if (body instanceof Response) return body;
-  if (!Array.isArray(body.creds)) {
-    return NextResponse.json({ errors: ["creds must be an array"] }, { status: 400 });
-  }
-  const creds = body.creds.map(projectCredential);
-  if (creds.some((entry) => entry === null)) {
+  const creds = projectCredentials(body.creds);
+  if (!creds) {
     return NextResponse.json({ errors: ["invalid project credential definition"] }, { status: 400 });
   }
   return metadataResponse(() => {
