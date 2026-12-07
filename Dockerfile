@@ -39,59 +39,52 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ARG NEXT_PUBLIC_BUILD_REVISION
 RUN pnpm build
 
-# UI only, for an existing OpenBao: `--target ui`, then set OPENBAO_ADDR.
-FROM ${NODE_IMAGE} AS ui
+# Shared by both runtime images below.
+FROM ${NODE_IMAGE} AS runtime-base
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
-    PORT=3000 \
-    UI_DB_PATH=/data/ui.db
+    PORT=3000
+# Package managers are unused at runtime; removing them shrinks the attack surface.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+  && apk --no-cache --purge del apk-tools
+# App files stay root-owned, so the runtime user can't modify them.
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
+EXPOSE 3000
+
+# UI only, for an existing OpenBao: `--target ui`, then set OPENBAO_ADDR.
+FROM runtime-base AS ui
+ENV UI_DB_PATH=/data/ui.db
 RUN mkdir -p /data \
   && addgroup -S -g 10001 openbao-ui && adduser -S -u 10001 -G openbao-ui openbao-ui \
-  && chown -R openbao-ui:openbao-ui /data /app
-EXPOSE 3000
+  && chown openbao-ui:openbao-ui /data
+# A numeric USER lets Kubernetes enforce runAsNonRoot.
 USER 10001:10001
 # Kubernetes sets HOSTNAME to the pod name, which Next.js would bind to.
 ENTRYPOINT ["/bin/sh", "-c", ": \"${OPENBAO_ADDR:?set OPENBAO_ADDR to the OpenBao API address}\"; HOSTNAME=0.0.0.0 exec node server.js"]
 
 # --- Stage 3: runtime (Node + the OpenBao binary) ---------------------------
-FROM ${NODE_IMAGE} AS runner
-WORKDIR /app
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
-ENV OPENBAO_ADDR=http://127.0.0.1:8200
-ENV PORT=3000
-ENV HOSTNAME=0.0.0.0
-
 # No extra OS packages: the readiness probe uses Node's built-in fetch and
 # signal handling is delegated to Docker's init (run with `--init` / compose
 # `init: true`). Keeps the image lean and free of build-time network deps.
-
-# Pull the `bao` binary from the OpenBao image stage (see OPENBAO_IMAGE above).
+FROM runtime-base AS runner
+ENV OPENBAO_ADDR=http://127.0.0.1:8200 \
+    HOSTNAME=0.0.0.0
 COPY --from=openbao /usr/bin/bao /usr/local/bin/bao
 COPY --from=openbao-legacy /usr/bin/bao /usr/local/bin/bao-legacy
-
-# Next.js standalone server + static assets.
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
-COPY --from=builder /app/public ./public
-
-# OpenBao config + process supervisor.
 COPY docker/openbao.hcl /bao/config/openbao.hcl
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 # For the OpenBao Helm chart, which calls the stock image's entrypoint by path.
 COPY docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/docker-entrypoint.sh \
   && mkdir -p /bao/file \
-  && addgroup -S bao && adduser -S bao -G bao \
-  && chown -R bao:bao /bao /app
-
-EXPOSE 3000
-USER bao
-
+  && addgroup -S -g 101 bao && adduser -S -u 100 -G bao bao \
+  && chown bao:bao /bao/file
+# Same uid as before, so existing volumes stay writable.
+USER 100:101
 # Run with `docker run --init` (or compose `init: true`) so PID 1 reaps the
 # two child processes (OpenBao + Next.js) cleanly.
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
