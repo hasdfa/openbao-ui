@@ -4,6 +4,9 @@ name: Publish image
 # (ghcr.io). The image embeds a specific OpenBao version and is tagged to match
 # it (tag parity): e.g. OpenBao 2.5.5 -> ghcr.io/<repo>:2.5.5, :2.5, :2, :latest
 # — the same tags OpenBao itself publishes — plus an immutable :sha-<commit>.
+# Those parity tags float to the newest UI build. A UI release (a `vX.Y.Z` git
+# tag) also gets an immutable :X.Y.Z-openbao2.5.5 and a floating :X.Y-openbao2.5;
+# dispatch this workflow on the release tag to build it for other OpenBao lines.
 #
 # The OpenBao version comes from the repo's `.openbao-version` pin, or from the
 # `openbao_version` input when this workflow is called/dispatched for a specific
@@ -107,8 +110,15 @@ jobs:
           fi
           major="${version%%.*}"; minor="${version#*.}"; minor="${minor%%.*}"
           img="${REGISTRY}/${IMAGE_NAME}"
-          # tag parity with OpenBao: full, major.minor, major
-          tags="${img}:${version},${img}:${major}.${minor},${img}:${major}"
+          # tag parity with OpenBao: full, major.minor, major. A build for an
+          # older OpenBao line than the pin must not take over :major or :latest.
+          tags="${img}:${version},${img}:${major}.${minor}"
+          older="false"
+          if [ "$(printf '%s\n%s\n' "$version" "$pin_version" | sort -V | tail -1)" != "$version" ]; then
+            older="true"
+          else
+            tags="${tags},${img}:${major}"
+          fi
           # Immutable provenance tag: only for a build of the commit's own pin. A
           # sync build (openbao_version input) of the same commit must not
           # re-point it at a different OpenBao; that silently swapped a
@@ -124,7 +134,24 @@ jobs:
           if [ "$MAKE_LATEST" = "true" ] && [ "$GITHUB_EVENT_NAME" != "push" ]; then
             latest="true"
           fi
-          if [ "$latest" = "true" ]; then tags="${tags},${img}:latest"; fi
+          if [ "$latest" = "true" ] && [ "$older" = "false" ]; then tags="${tags},${img}:latest"; fi
+          # UI release: the immutable tag goes last, so a rerun that finds it
+          # published knows every other tag was pushed before it.
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            ui_version="${GITHUB_REF_NAME#v}"
+            if [[ ! "$ui_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Release tag '$GITHUB_REF_NAME' must be vMAJOR.MINOR.PATCH"; exit 1
+            fi
+            pkg_version="$(node -p 'require("./package.json").version')"
+            if [ "$ui_version" != "$pkg_version" ]; then
+              echo "::error::Release tag $GITHUB_REF_NAME does not match package.json version $pkg_version"; exit 1
+            fi
+            release_tag="${img}:${ui_version}-openbao${version}"
+            if docker manifest inspect "$release_tag" >/dev/null 2>&1; then
+              echo "::error::${release_tag} is already published and must not be overwritten"; exit 1
+            fi
+            tags="${tags},${img}:${ui_version%.*}-openbao${major}.${minor},${release_tag}"
+          fi
           {
             echo "version=${version}"
             echo "image=${image}"
