@@ -262,12 +262,14 @@ version, and UI releases add the UI version:
 | Our image (`ghcr.io/hasdfa/openbao-ui`) | Embedded OpenBao | UI | Moves? |
 | --- | --- | --- | --- |
 | `:0.2.0-openbao-2.7.3` | `2.7.3` | release `v0.2.0` | never |
-| `:2.7.3`, `:2.7`, `:2` | `2.7.3` | last `main` or sync build | yes |
-| `:latest` | newest released OpenBao | last `main` or sync build | yes |
+| `:2.7.3`, `:2.7`, `:2` | `2.7.3` | last `main` build that published it | yes |
+| `:latest` | from the last `main` build that published it | that build | yes |
 | `:sha-<commit>` | the commit's pin | that commit | on a rebuild |
 
 Pin a `<ui>-openbao-<version>` tag (or a digest) in production. The OpenBao-only
 tags follow `main`, so a UI change can land under a tag you already deployed.
+Between a sync publishing a new OpenBao and its pin PR merging, a push to `main`
+moves `:latest`, `:<major>` and `:<major>.<minor>` back to the pinned version.
 `:sha-<commit>` names the source commit; a rerun rebuilds it, so pin a digest
 for the exact artifact.
 
@@ -290,7 +292,8 @@ for the exact artifact.
   GHCR can't confirm it is missing. To build the same release for another
   OpenBao version, dispatch **Publish image** on the release tag with
   `openbao_version`. A non-release build older than the pin publishes only its
-  exact `:<version>` tag.
+  exact `:<version>` tag. Off the default branch, only a build of the pin
+  publishes, and only as `:sha-<commit>`.
 
 ## coss ui
 

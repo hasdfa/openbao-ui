@@ -67,10 +67,12 @@ jobs:
     permissions:
       contents: read
       packages: write # required to push to GHCR
-    # Runs for the same release tag queue, so two can't both pass the guard.
+    # Runs for the same release tag queue (all of them, not just the newest), so
+    # two can't both pass the guard.
     concurrency:
       group: publish-${{ github.ref_type == 'tag' && github.ref || github.run_id }}
       cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -135,26 +137,29 @@ jobs:
               echo "::error::${tags} is already published and must not be overwritten"; exit 1
             fi
           else
-            # Tag parity with OpenBao: full, major.minor, major. A build older than
-            # the pin gets only its exact tag, so no rolling tag moves backward.
-            tags="${img}:${version}"
-            if [ "$newest" = "$version" ]; then tags="${tags},${img}:${major}.${minor},${img}:${major}"; fi
+            # Rolling tags come only from the default branch (its pushes and sync):
+            # parity with OpenBao (full, major.minor, major) and latest. A build
+            # older than the pin gets only its exact tag, so nothing moves backward.
+            tags=""
+            if [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+              tags="${img}:${version}"
+              if [ "$newest" = "$version" ]; then
+                tags="${tags},${img}:${major}.${minor},${img}:${major}"
+                if [ "$GITHUB_EVENT_NAME" = "push" ] || [ "$MAKE_LATEST" = "true" ]; then
+                  tags="${tags},${img}:latest"
+                fi
+              fi
+            fi
             # Provenance tag: only for a build of the commit's own pin. A sync
             # build (openbao_version input) of the same commit must not re-point
             # it at a different OpenBao; that silently swapped a deployed tag for
             # an incompatible build once.
             if [ "$version" = "$pin_version" ] && [ "$image" = "$pin_image" ]; then
-              tags="${tags},${img}:sha-${GITHUB_SHA:0:12}"
+              tags="${tags:+${tags},}${img}:sha-${GITHUB_SHA:0:12}"
             fi
-            # latest: on a push to the default branch, or when a caller asks for it
-            latest="false"
-            if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
-              latest="true"
+            if [ -z "$tags" ]; then
+              echo "::error::Nothing to publish: off the default branch only a build of the pin publishes (as :sha-<commit>)"; exit 1
             fi
-            if [ "$MAKE_LATEST" = "true" ] && [ "$GITHUB_EVENT_NAME" != "push" ]; then
-              latest="true"
-            fi
-            if [ "$latest" = "true" ] && [ "$newest" = "$version" ]; then tags="${tags},${img}:latest"; fi
           fi
           {
             echo "version=${version}"
