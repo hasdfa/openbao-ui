@@ -18,6 +18,7 @@ describe("buildSnippets", () => {
   it("substitutes the real address, mount and KV v2 data path", () => {
     const byId = Object.fromEntries(buildSnippets(base).map((s) => [s.id, s.code]));
     expect(byId.cli).toContain('BAO_ADDR="https://bao.example.com"');
+    expect(byId.cli).toContain("unset BAO_NAMESPACE VAULT_NAMESPACE");
     expect(byId.cli).toContain("bao kv get -mount=secret app/config");
     // curl / node hit the KV v2 read path under /v1
     expect(byId.curl).toContain("/v1/secret/data/app/config");

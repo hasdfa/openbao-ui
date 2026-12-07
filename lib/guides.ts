@@ -24,8 +24,8 @@ const shellString = (s: string) => '"' + s.replace(/["\\$`]/g, "\\$&") + '"';
 const hclString = (s: string) => JSON.stringify(s).replaceAll("${", () => "$${").replaceAll("%{", "%%{");
 
 export function cliEnvironment(addr: string, namespace?: string) {
-  return `export BAO_ADDR=${shellString(addr)}` +
-    (namespace ? `\nexport BAO_NAMESPACE=${shellString(namespace)}` : "");
+  const scope = namespace ? `export BAO_NAMESPACE=${shellString(namespace)}` : "unset BAO_NAMESPACE VAULT_NAMESPACE";
+  return `export BAO_ADDR=${shellString(addr)}\n${scope}`;
 }
 
 /**

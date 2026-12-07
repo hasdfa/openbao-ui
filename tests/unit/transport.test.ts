@@ -51,10 +51,13 @@ describe("public origin", () => {
     expect(oidcOrigin(request())).toBe("https://ui.example:8443");
     expect(isCrossSiteRequest(request({ origin: "https://ui.example:8443" }))).toBe(false);
     expect(isCrossSiteRequest(request({ origin: "http://ui.example:8443" }))).toBe(true);
-    for (const host of ["evil@ui.example", "ui.example/path", "a, b"]) {
+    const chained = { "x-forwarded-host": "ui.example:8443, edge.internal", "x-forwarded-proto": "https, http" };
+    expect(oidcOrigin(request(chained))).toBe("https://ui.example:8443");
+    expect(isCrossSiteRequest(request({ ...chained, origin: "https://ui.example:8443" }))).toBe(false);
+    for (const host of ["evil@ui.example", "ui.example/path", "bad/host, edge.internal"]) {
       expect(() => oidcOrigin(request({ "x-forwarded-host": host }))).toThrow();
     }
-    expect(() => oidcOrigin(request({ "x-forwarded-proto": "http, https" }))).toThrow();
+    expect(() => oidcOrigin(request({ "x-forwarded-proto": "file, https" }))).toThrow();
   });
 
   it("requires the configured origin for hardened OIDC", () => {

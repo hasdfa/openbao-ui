@@ -18,8 +18,10 @@ export function requestOrigin(req: Request): string {
   if (origin) return origin;
   const url = new URL(req.url);
   const compat = !hardenedTransport();
-  const authority = (compat ? req.headers.get("x-forwarded-host") : null) ?? req.headers.get("host") ?? url.host;
-  const scheme = (compat ? req.headers.get("x-forwarded-proto") : null) ?? url.protocol.slice(0, -1);
+  const forwardedHost = compat && req.headers.get("x-forwarded-host")?.split(",", 1)[0].trim();
+  const forwardedProto = compat && req.headers.get("x-forwarded-proto")?.split(",", 1)[0].trim();
+  const authority = forwardedHost || req.headers.get("host") || url.host;
+  const scheme = forwardedProto || url.protocol.slice(0, -1);
   if (scheme !== "https" && scheme !== "http") throw new Error("Invalid scheme");
   if (!/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?$/i.test(authority)) throw new Error("Invalid Host");
   return new URL(`${scheme}://${authority}`).origin;

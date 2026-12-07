@@ -29,7 +29,8 @@ test("deployment routes, login hydration and integration address", async ({ page
   const nextCsp = (await request.get("/ui2/login")).headers()["content-security-policy"];
   expect(nextCsp).not.toContain(`'nonce-${nonce}'`);
 
-  await page.context().addCookies([{ name: "bao_token", value: "former-default-fixture", url: new URL(page.url()).origin }]);
+  await page.context().addCookies([{ name: "bao_token", value: token, url: new URL(page.url()).origin }]);
+  expect((await page.request.get("/ui2/api/auth/session")).status()).toBe(401);
   await page.fill("#token", token);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();

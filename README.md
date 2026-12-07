@@ -244,10 +244,10 @@ Set `OPENBAO_UI_PUBLIC_URL=https://bao.example.com` when TLS terminates at a
 proxy or the proxy rewrites Host. This pins the origin for OIDC and CSRF checks
 and supplies the callback origin to the Google/OIDC setup wizard. Production
 uses HTTPS (HTTP is accepted for loopback fixtures). Without an override,
-compatibility mode accepts a single validated `X-Forwarded-Host` and
-`X-Forwarded-Proto`, falling back to Host and the request scheme. The proxy
-must allow-list public hosts, overwrite both forwarded headers and prevent
-direct access to the UI listener. Browser writes must match the complete public
+compatibility mode uses the first host and scheme in `X-Forwarded-Host` and
+`X-Forwarded-Proto`, falling back to Host and the request scheme. The ingress
+must allow-list public hosts, overwrite client-supplied forwarding headers
+and restrict direct access to the UI listener. Browser writes must match the complete public
 origin, including any non-default port. Register the resulting `/ui2/api/auth/oidc/callback` URL
 with OpenBao and your identity provider.
 
