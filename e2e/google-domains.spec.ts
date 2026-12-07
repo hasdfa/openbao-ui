@@ -1,12 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 test("google login rejects an unknown email domain before redirect", async ({ page }) => {
-  await page.route("**/ui2/api/ui-config", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    return route.fulfill({ json: { config: { oidcNeedsEmail: true } } });
-  });
   await page.route("**/ui2/api/auth/oidc/start", async (route) => {
     const body = route.request().postDataJSON() as { email?: string };
+    if (!body.email) {
+      return route.fulfill({ status: 400, json: { error: "Work email is required.", needsEmail: true } });
+    }
     if (body.email?.endsWith("@other.com")) {
       return route.fulfill({
         status: 400,

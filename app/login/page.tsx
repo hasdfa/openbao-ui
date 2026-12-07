@@ -18,7 +18,7 @@ import {
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { BaoError, readApiJson } from "@/lib/bao-client";
+import { BaoError, readApiJson, responseError } from "@/lib/bao-client";
 import { API_BASE, BASE_PATH } from "@/lib/base-path";
 import { useTransport } from "@/lib/transport-context";
 import { safeNext } from "@/lib/login-redirect";
@@ -46,7 +46,6 @@ type Branding = {
 type UiConfig = {
   branding?: Branding;
   defaultLoginMethod?: string;
-  oidcNeedsEmail?: boolean;
 };
 
 const noSubscribe = () => () => {};
@@ -69,7 +68,7 @@ async function startOidc(
   mount: string,
   namespace: string,
   opts: { role?: string; hd?: string; email?: string } = {},
-): Promise<{ authUrl?: string; error?: string }> {
+): Promise<{ authUrl?: string; error?: string; needsEmail?: boolean }> {
   try {
     const res = await fetch(OIDC_START, {
       method: "POST",
@@ -82,7 +81,10 @@ async function startOidc(
         email: opts.email || undefined,
       }),
     });
-    return await readApiJson<{ authUrl: string }>(res);
+    const data = await res.json().catch(() => null);
+    if (res.status === 400 && data?.needsEmail === true) return { needsEmail: true };
+    if (!res.ok) throw responseError(res.status, data);
+    return { authUrl: data?.authUrl };
   } catch (err) {
     return { error: err instanceof BaoError ? err.message : "Network error — is OpenBao reachable?" };
   }
@@ -154,7 +156,13 @@ function LoginForm() {
     opts: { role?: string; hd?: string; email?: string } = {},
   ) {
     setLoading(true);
-    const { authUrl, error: startError } = await startOidc(mount, namespace.trim(), opts);
+    const { authUrl, error: startError, needsEmail } = await startOidc(mount, namespace.trim(), opts);
+    if (needsEmail) {
+      setPendingOidc({ mount });
+      setWorkEmail("");
+      setLoading(false);
+      return;
+    }
     if (startError || !authUrl) {
       setError(
         startError ??
@@ -168,11 +176,6 @@ function LoginForm() {
 
   function oidcButton(mount: string) {
     setError(null);
-    if (cfg.oidcNeedsEmail) {
-      setPendingOidc({ mount });
-      setWorkEmail("");
-      return;
-    }
     void redirectOidc(mount);
   }
 

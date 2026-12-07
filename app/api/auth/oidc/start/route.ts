@@ -53,11 +53,12 @@ export async function POST(req: NextRequest) {
   const resolved = resolveOidcStartRole({
     spec,
     mount,
+    namespace,
     email,
     role: rawRole,
   });
   if ("error" in resolved) {
-    return NextResponse.json({ error: resolved.error }, { status: 400 });
+    return NextResponse.json(resolved, { status: 400 });
   }
   const role = resolved.role;
   const hd = resolved.hd;

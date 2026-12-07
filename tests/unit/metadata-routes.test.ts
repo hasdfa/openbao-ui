@@ -140,6 +140,19 @@ describe("metadata route boundaries", () => {
     expect(mocks.write).not.toHaveBeenCalled();
   });
 
+  it("validates and stores the namespace selected by the Google setup wizard", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    const save = (namespace?: string) => config.PUT(new NextRequest(request().url, {
+      method: "PUT", body: JSON.stringify({ oidcDomainRoles: { mount: "oidc", roles: [], namespace } }),
+    }));
+    expect((await save("org//team")).status).toBe(400);
+    expect(mocks.write).not.toHaveBeenCalled();
+    expect((await save("/org/team/")).status).toBe(200);
+    expect(mocks.write).toHaveBeenLastCalledWith("ui", { oidcDomainRoles: { mount: "oidc", roles: [], namespace: "org/team" } });
+    expect((await save()).status).toBe(200);
+    expect(mocks.write).toHaveBeenLastCalledWith("ui", { oidcDomainRoles: { mount: "oidc", roles: [] } });
+  });
+
   it("accepts JSON encoded with a UTF-8 byte order mark", async () => {
     const req = new NextRequest(request().url, {
       method: "PUT", headers: { "x-vault-namespace": "team" }, body: '\uFEFF{"dismissed":true}',

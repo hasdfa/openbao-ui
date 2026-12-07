@@ -291,7 +291,7 @@ describe("safeAuthMount / resolveOidcStartRole", () => {
       error: "Unknown sign-in role.",
     });
     expect(resolveOidcStartRole({ spec, mount: "oidc" })).toEqual({
-      error: "Work email is required.",
+      error: "Work email is required.", needsEmail: true,
     });
     expect(
       resolveOidcStartRole({ spec, mount: "oidc", email: "ada@acme.com" }),

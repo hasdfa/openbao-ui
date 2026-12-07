@@ -66,10 +66,14 @@ limiter retains at most 4,096 hashed identities.
 
 ## OIDC
 - Each OIDC start stores its client nonce, mount and namespace in a five-minute
-  httpOnly cookie keyed by the authorization state. A browser can have eight
-  pending sign-ins. Each callback consumes its own cookie and OpenBao validates
+  httpOnly cookie keyed by the authorization state. The server declines a start
+  when the request already carries eight pending sign-in cookies. Each callback
+  consumes its own cookie and OpenBao validates
   the nonce and authorization code in the original namespace. Register the UI
   callback URL with the provider.
+- Google role selection uses the configured namespace and mount. Existing
+  mappings without a namespace apply to root. To use a mapping created by an
+  older Google setup wizard in a child namespace, save it again there.
 
 ## Deployment notes
 - Run behind TLS. The combined image defaults to persistent Raft storage.

@@ -48,6 +48,25 @@ it("rejects unknown domains and oversized OIDC requests before contacting OpenBa
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
+it("uses the Google role map only on its configured namespace and mount", async () => {
+  const mount = "staff/google";
+  mocks.start.mockResolvedValue({ data: { auth_url: providerUrl } });
+  const root = await login({ mount });
+  expect(root.status).toBe(400);
+  expect(await root.json()).toMatchObject({ needsEmail: true });
+  for (const role of [undefined, "child-staff"]) {
+    expect((await login({ mount, namespace: "child", role })).status).toBe(200);
+    expect(mocks.start).toHaveBeenLastCalledWith(mount, role, expect.any(String), expect.any(String), "child");
+  }
+  mocks.config.mockReturnValue({ oidcDomainRoles: { namespace: "child", mount, roles: [
+    { domain: "child.example", role: "child-staff" },
+  ] } });
+  expect((await login({ mount })).status).toBe(200);
+  expect(mocks.start).toHaveBeenLastCalledWith(mount, undefined, expect.any(String), expect.any(String), "");
+  expect((await login({ mount, namespace: "/child/" })).status).toBe(200);
+  expect(mocks.start).toHaveBeenLastCalledWith(mount, "child-staff", expect.any(String), expect.any(String), "child");
+});
+
 it("completes overlapping sign-ins in reverse order with each tab's mount, namespace and nonce", async () => {
   mocks.start.mockResolvedValueOnce({ data: { auth_url: "https://provider.invalid/auth?state=one" } })
     .mockResolvedValueOnce({ data: { auth_url: "https://provider.invalid/auth?state=two" } });
