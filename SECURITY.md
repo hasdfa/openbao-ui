@@ -4,8 +4,13 @@ This UI is a thin BFF in front of OpenBao. It holds no secrets itself; OpenBao
 remains the source of truth and the enforcement point for every operation.
 
 ## Token handling
-- The OpenBao token is stored in an **httpOnly** cookie (`bao_token`), so it is
+- The OpenBao token is stored in an **httpOnly** cookie (`__Host-bao_token` by default in production), so it is
   never readable by client-side JavaScript (mitigates token theft via XSS).
+- Upgrading from the previous production default requires a fresh sign-in.
+  An explicit `BAO_COOKIE_NAME` remains supported.
+- Credentials minted during UI sign-in use a separate httpOnly cookie. Logout
+  attempts to revoke those tokens and clears the local session even if OpenBao
+  is unavailable. Pasted credentials remain valid after logout.
 - The cookie is `SameSite=lax`, `secure` in production, `path=/`.
 - All authenticated calls go through the BFF proxy (`/ui2/api/bao/*`), which
   injects the token server-side. The browser never sends the token directly.
@@ -21,22 +26,39 @@ remains the source of truth and the enforcement point for every operation.
 - `SameSite=lax` already blocks the session cookie on cross-site POST/fetch.
 - Defense-in-depth: state-changing BFF routes (`/ui2/api/auth/*`, non-GET
   `/ui2/api/bao/*`) reject cross-site requests via an Origin / `Sec-Fetch-Site`
-  same-origin check (`lib/csrf.ts`). Non-browser clients (no ambient cookie) are
-  not a CSRF vector and are allowed.
+  same-origin check (`lib/csrf.ts`). Cookie-backed writes require Origin or
+  same-origin fetch metadata. An Origin must match scheme, host and port.
 
 ## Proxy hardening
 - The proxy is strictly scoped under `/v1/`; path segments of `.`/`..` are
   rejected so a crafted path cannot escape the prefix.
 - Only `X-Vault-Token`, `X-Vault-Namespace`, and `Content-Type` are forwarded
   upstream — arbitrary client headers are not proxied.
-- The unauthenticated `/v1/*` rewrite is a plain reverse proxy (used for
-  `sys/seal-status`, `sys/init`, `sys/unseal`); OpenBao enforces auth on every
-  other path, so this exposes nothing beyond OpenBao's own API surface.
+- The authenticated proxy validates the session with OpenBao before forwarding,
+  caps requests at 2 MiB and responses at 4 MiB, and uses a 10-second upstream
+  timeout. Auth and discovery calls bound JSON responses to 1 MiB.
+- Compatibility mode fronts the native OpenBao API and Classic UI. Hardened
+  mode removes both routes from the UI port. The login discovery endpoint
+  reads only publicly listed auth mounts and returns path, type and description.
+  The native listener has its own network policy.
 
 ## Response headers
-Set globally (`next.config.ts`): `X-Frame-Options: DENY` +
-`Content-Security-Policy: frame-ancestors 'none'` (anti-clickjacking),
-`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
+
+Dynamic app documents receive a per-request script nonce shared by Next's
+hydration scripts and the theme initializer. CSP permits HTTPS branding images
+and inline styles and denies framing, plugins and base URL overrides. Global
+headers include `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: no-referrer`.
+
+## Sign-in throttling
+
+Each server process limits concurrent or failed credential attempts to ten per
+minute. Token attempts use a credential digest. Password and AppRole attempts
+use namespace, mount and login identity. Successful attempts release their slot.
+OIDC allows twenty starts per minute per mount and normalized work email
+(or per mount for flows without email). Each limiter retains at most 4,096
+hashed identities. Use ingress rate limiting for source-IP limits across
+credentials or multiple replicas.
 
 ## OIDC
 - The OIDC login uses a server-generated `client_nonce` (httpOnly cookie) and

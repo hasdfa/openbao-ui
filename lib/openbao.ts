@@ -1,3 +1,5 @@
+import { readBoundedBody } from "@/lib/request-body";
+
 /**
  * Server-side OpenBao client. Used by BFF route handlers and Server
  * Components only — the token never reaches the browser as JS-readable state.
@@ -53,9 +55,11 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+    redirect: "error",
   });
 
-  const text = await res.text();
+  const text = (await readBoundedBody(res, 1024 * 1024)).toString("utf8");
   const data = parseJsonSafe(text);
 
   if (!res.ok) {
@@ -109,8 +113,8 @@ export type MountsResponse = {
 
 export const openbao = {
   /** Validate a raw token and return its metadata. */
-  lookupSelf: (token: string) =>
-    request<TokenLookup>("auth/token/lookup-self", { token }),
+  lookupSelf: (token: string, namespace?: string) =>
+    request<TokenLookup>("auth/token/lookup-self", { token, namespace }),
 
   /** Username/password login -> returns a client token in `auth`. */
   userpassLogin: (mount: string, username: string, password: string, namespace?: string) =>
@@ -161,6 +165,12 @@ export const openbao = {
   /** Renew the current token; returns the new lease duration. */
   renewSelf: (token: string) =>
     request<AuthResponse>("auth/token/renew-self", { method: "POST", token }),
+
+  revokeSelf: (token: string) => request("auth/token/revoke-self", { method: "POST", token }),
+
+  publicMounts: () => request<{ data: { auth?: Record<string, { type: string; description?: string }> } }>(
+    "sys/internal/ui/mounts",
+  ),
 
   /** Unauthenticated: current seal status of the instance. */
   sealStatus: () => request<SealStatus>("sys/seal-status"),

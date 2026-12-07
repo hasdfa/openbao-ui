@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { OPENBAO_ADDR } from "@/lib/openbao";
+import { openbao, OPENBAO_ADDR, OpenBaoRequestError } from "@/lib/openbao";
+import { BodyTooLargeError, readBoundedBody } from "@/lib/request-body";
 import { getToken } from "@/lib/session";
 
 /**
@@ -44,35 +45,46 @@ async function handle(
   if (ns) headers["X-Vault-Namespace"] = ns;
 
   const hasBody = !["GET", "HEAD"].includes(req.method);
-  let body: string | undefined;
+  let body: Buffer<ArrayBuffer> | undefined;
   if (hasBody) {
-    body = await req.text();
-    if (body) headers["Content-Type"] = "application/json";
+    try {
+      body = await readBoundedBody(req, 2 * 1024 * 1024);
+      if (body.length) headers["Content-Type"] = "application/json";
+    } catch (error) {
+      if (error instanceof BodyTooLargeError) {
+        return NextResponse.json({ errors: ["request body too large"] }, { status: 413 });
+      }
+      return NextResponse.json({ errors: ["invalid request body"] }, { status: 400 });
+    }
   }
 
-  let upstream: Response;
   try {
-    upstream = await fetch(url, {
+    // OpenBao also has public endpoints. A cookie must authenticate before
+    // this proxy can forward anything, including bootstrap or discovery.
+    await openbao.lookupSelf(token);
+    const upstream = await fetch(url, {
       method: req.method,
       headers,
-      body: body || undefined,
+      body: body?.length ? body : undefined,
       cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
     });
-  } catch {
-    return NextResponse.json(
-      { errors: ["could not reach OpenBao"] },
-      { status: 502 },
-    );
+    const data = await readBoundedBody(upstream, 4 * 1024 * 1024);
+    return new NextResponse(data.length ? data : null, {
+      status: upstream.status,
+      headers: {
+        "Content-Type": upstream.headers.get("content-type") ?? "application/json",
+        "Content-Security-Policy": "sandbox; default-src 'none'; frame-ancestors 'none'",
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error) {
+    if (error instanceof OpenBaoRequestError && [400, 403, 404].includes(error.status)) {
+      return NextResponse.json({ errors: ["not authenticated"] }, { status: 401 });
+    }
+    return NextResponse.json({ errors: ["could not read OpenBao response"] }, { status: 502 });
   }
-
-  const text = await upstream.text();
-  return new NextResponse(text || null, {
-    status: upstream.status,
-    headers: {
-      "Content-Type":
-        upstream.headers.get("content-type") ?? "application/json",
-    },
-  });
 }
 
 export {

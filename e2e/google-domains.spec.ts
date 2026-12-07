@@ -15,13 +15,10 @@ test("google login rejects an unknown email domain before redirect", async ({ pa
     }
     return route.fulfill({ json: { authUrl: "https://accounts.google.com/o/oauth2/v2/auth" } });
   });
-  await page.route("**/v1/sys/internal/ui/mounts", (route) =>
+  await page.route("**/ui2/api/auth/methods", (route) =>
     route.fulfill({
       json: {
-        data: {
-          auth: { "oidc/": { type: "oidc", description: "Sign in with Google" } },
-          secret: {},
-        },
+        methods: [{ path: "oidc/", type: "oidc", description: "Sign in with Google" }],
       },
     }),
   );

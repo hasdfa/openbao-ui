@@ -11,7 +11,12 @@ import {
   type OidcDomainRoles,
 } from "@/lib/oidc-domains";
 import { openbao, OpenBaoRequestError } from "@/lib/openbao";
-import { requestOrigin } from "@/lib/request-origin";
+import { AttemptLimiter } from "@/lib/rate-limit";
+import { readJsonObject } from "@/lib/request-body";
+import { cookieOptions, OIDC_NONCE, OIDC_MOUNT } from "@/lib/session-cookies";
+import { oidcOrigin } from "@/lib/request-origin";
+
+const oidcLimiter = new AttemptLimiter(20);
 
 /**
  * POST /ui2/api/auth/oidc/start  { mount?, role?, hd?, email? }
@@ -25,24 +30,29 @@ export async function POST(req: NextRequest) {
   if (isCrossSiteRequest(req)) {
     return NextResponse.json({ error: "cross-site request blocked" }, { status: 403 });
   }
-  let body: { mount?: string; role?: string; hd?: string; email?: string };
-  try {
-    body = await req.json();
-  } catch {
-    body = {};
+  const body = await readJsonObject(req, 4096);
+  if (body instanceof Response) return body;
+  const { mount: rawMount, email, role: rawRole } = body;
+  if ((rawMount !== undefined && typeof rawMount !== "string") ||
+      (email !== undefined && typeof email !== "string") ||
+      (rawRole !== undefined && typeof rawRole !== "string")) {
+    return NextResponse.json({ error: "Invalid sign-in parameters" }, { status: 400 });
   }
-  const mount = safeAuthMount(body.mount || "oidc");
+  const mount = safeAuthMount(rawMount || "oidc");
   if (!mount) {
     return NextResponse.json({ error: "Invalid auth mount" }, { status: 400 });
   }
-  const cfg = (getConfig<{ oidcDomainRoles?: OidcDomainRoles }>("ui") ?? {}) as {
-    oidcDomainRoles?: OidcDomainRoles;
-  };
+  let spec: OidcDomainRoles | undefined;
+  try {
+    spec = getConfig<{ oidcDomainRoles?: OidcDomainRoles }>("ui")?.oidcDomainRoles;
+  } catch {
+    return NextResponse.json({ error: "UI sign-in settings unavailable" }, { status: 503 });
+  }
   const resolved = resolveOidcStartRole({
-    spec: cfg.oidcDomainRoles,
+    spec,
     mount,
-    email: body.email,
-    role: body.role,
+    email,
+    role: rawRole,
   });
   if ("error" in resolved) {
     return NextResponse.json({ error: resolved.error }, { status: 400 });
@@ -50,11 +60,15 @@ export async function POST(req: NextRequest) {
   const role = resolved.role;
   const hd = resolved.hd;
   const nonce = crypto.randomUUID();
-  // Must match the role's allowed_redirect_uris, which the setup wizard registers
-  // from the browser's window.location.origin — so derive the same browser-facing
-  // origin here, NOT the standalone server's internal 0.0.0.0 bind address.
-  const redirectUri = `${requestOrigin(req)}${API_BASE}/auth/oidc/callback`;
-
+  if (!oidcLimiter.reserve([mount, email?.trim().toLowerCase() ?? ""])) {
+    return NextResponse.json({ error: "Too many sign-in attempts. Try again in a minute." }, { status: 429 });
+  }
+  let redirectUri: string;
+  try {
+    redirectUri = `${oidcOrigin(req)}${API_BASE}/auth/oidc/callback`;
+  } catch {
+    return NextResponse.json({ error: "Configure OPENBAO_UI_PUBLIC_URL for OIDC sign-in." }, { status: 503 });
+  }
   try {
     const res = await openbao.oidcAuthURL(mount, role, redirectUri, nonce);
     // OpenBao returns 200 with an empty auth_url (no error) when the role's
@@ -69,24 +83,17 @@ export async function POST(req: NextRequest) {
       );
     }
     const store = await cookies();
-    const opts = {
-      httpOnly: true as const,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax" as const,
-      path: "/",
-      maxAge: 300,
-    };
-    store.set("oidc_nonce", nonce, opts);
-    store.set("oidc_mount", mount, opts);
+    const opts = { ...cookieOptions, maxAge: 300 };
+    store.set(OIDC_NONCE, nonce, opts);
+    store.set(OIDC_MOUNT, mount, opts);
     const authUrl = hd
       ? withGoogleHostedDomain(res.data.auth_url, hd)
       : res.data.auth_url;
     return NextResponse.json({ authUrl });
   } catch (err) {
-    const msg =
-      err instanceof OpenBaoRequestError
-        ? err.errors.join(", ")
-        : "Could not start OIDC login";
-    return NextResponse.json({ error: msg }, { status: 400 });
+    if (err instanceof OpenBaoRequestError && [400, 403, 404].includes(err.status)) {
+      return NextResponse.json({ error: "OpenBao rejected the OIDC request" }, { status: 400 });
+    }
+    return NextResponse.json({ error: "Could not start OIDC login" }, { status: 502 });
   }
 }

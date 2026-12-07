@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { BASE_PATH } from "@/lib/base-path";
 import { openbao } from "@/lib/openbao";
-import { requestOrigin } from "@/lib/request-origin";
+import { safeAuthMount } from "@/lib/oidc-domains";
+import { cookieOptions, OIDC_NONCE, OIDC_MOUNT } from "@/lib/session-cookies";
 import { setToken } from "@/lib/session";
 
 /**
@@ -17,27 +18,22 @@ export async function GET(req: NextRequest) {
   const state = url.searchParams.get("state") ?? "";
 
   const store = await cookies();
-  const nonce = store.get("oidc_nonce")?.value ?? "";
-  const mount = store.get("oidc_mount")?.value ?? "oidc";
-
-  // Redirect back to the browser-facing origin, not the standalone server's
-  // internal 0.0.0.0 bind address (see lib/request-origin).
-  const origin = requestOrigin(req);
-  const loginUrl = new URL(`${BASE_PATH}/login`, origin);
-
-  if (!code || !state || !nonce) {
-    loginUrl.searchParams.set("error", "Invalid OIDC callback");
-    return NextResponse.redirect(loginUrl);
+  const nonce = store.get(OIDC_NONCE)?.value;
+  const rawMount = store.get(OIDC_MOUNT)?.value;
+  const mount = rawMount && safeAuthMount(rawMount);
+  for (const name of [OIDC_NONCE, OIDC_MOUNT]) {
+    store.set(name, "", { ...cookieOptions, maxAge: 0 });
   }
-
-  try {
-    const res = await openbao.oidcCallback(mount, state, code, nonce);
-    await setToken(res.auth.client_token, res.auth.lease_duration);
-    store.delete("oidc_nonce");
-    store.delete("oidc_mount");
-    return NextResponse.redirect(new URL(BASE_PATH, origin));
-  } catch {
-    loginUrl.searchParams.set("error", "OIDC login failed");
-    return NextResponse.redirect(loginUrl);
+  let location: string = BASE_PATH;
+  if (!code || !state || !nonce || !mount) {
+    location = `${BASE_PATH}/login?error=Invalid+OIDC+callback`;
+  } else {
+    try {
+      const res = await openbao.oidcCallback(mount, state, code, nonce);
+      await setToken(res.auth.client_token, res.auth.lease_duration, true);
+    } catch {
+      location = `${BASE_PATH}/login?error=OIDC+login+failed`;
+    }
   }
+  return new NextResponse(null, { status: 303, headers: { location, "cache-control": "no-store" } });
 }

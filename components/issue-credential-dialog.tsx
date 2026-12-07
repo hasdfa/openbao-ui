@@ -1,5 +1,6 @@
 "use client";
 
+import { useIntegrationOrigin } from "@/lib/transport-context";
 import { CheckCircle2, KeyRound, ShieldAlert } from "lucide-react";
 import * as React from "react";
 
@@ -229,7 +230,8 @@ function Snippet({
   roleId: string;
   secretId: string;
 }) {
-  const addr = typeof window !== "undefined" ? window.location.origin : "https://openbao.example.com";
+  const addr = useIntegrationOrigin();
+  if (!addr) return <p>Ask your operator to configure OPENBAO_UI_API_URL for CLI access.</p>;
   // env is the per-env identity; for mount-per-env it equals the KV mount name
   const code = `export BAO_ADDR="${addr}"
 export ROLE_ID="${roleId}"

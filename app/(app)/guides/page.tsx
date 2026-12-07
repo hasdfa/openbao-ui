@@ -1,5 +1,6 @@
 "use client";
 
+import { useIntegrationOrigin } from "@/lib/transport-context";
 import { BookOpen, Wand2 } from "lucide-react";
 import * as React from "react";
 
@@ -39,13 +40,13 @@ export default function GuidesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mounts]);
 
-  const addr =
-    typeof window !== "undefined" ? window.location.origin : "https://openbao.example.com";
+  const addr = useIntegrationOrigin();
   const snippets = React.useMemo(
-    () => buildSnippets({ addr, mount: mount || "secret", path, auth }),
+    () => addr ? buildSnippets({ addr, mount: mount || "secret", path, auth }) : [],
     [addr, mount, path, auth],
   );
 
+  const setup = `export BAO_ADDR="${addr}"\n\n${buildAppRoleSetup({ mount: mount || "secret", path })}`;
   const envName = (m: string) => labels?.[labelKey("environment", `${m}/`)]?.label || m;
 
   return (
@@ -60,7 +61,9 @@ export default function GuidesPage() {
         className="mb-6"
       />
 
-      {isLoading ? (
+      {!addr ? (
+        <p>Ask your operator to configure OPENBAO_UI_API_URL for integration guides.</p>
+      ) : isLoading ? (
         <Skeleton className="h-40 w-full rounded-xl" />
       ) : envs.length === 0 ? (
         <EmptyState
@@ -145,11 +148,11 @@ export default function GuidesPage() {
                   <Button size="sm" variant="outline" onClick={() => setIssuing(true)}>
                     <Wand2 /> Create it for me
                   </Button>
-                  <CopyButton value={buildAppRoleSetup({ mount: mount || "secret", path })} label="Copy" />
+                  <CopyButton value={setup} label="Copy" />
                 </div>
               </div>
               <pre className="overflow-x-auto p-4 text-xs leading-relaxed">
-                <code>{buildAppRoleSetup({ mount: mount || "secret", path })}</code>
+                <code>{setup}</code>
               </pre>
             </div>
           ) : null}

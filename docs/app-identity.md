@@ -10,6 +10,10 @@ to exactly the secrets it needs. The standard mechanism in OpenBao is
 > these exact commands wired to the environment + secret path you pick, plus the
 > code to read the secret from your app.
 
+In compatibility mode, set `BAO_ADDR` to the UI origin. Hardened deployments
+use the separate OpenBao endpoint supplied by the operator
+(`OPENBAO_UI_API_URL` in the UI guides).
+
 ## 1. Create the identity (run once, as an admin)
 
 ```bash

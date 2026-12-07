@@ -18,7 +18,9 @@ import {
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { BaoError, readApiJson } from "@/lib/bao-client";
 import { API_BASE, BASE_PATH } from "@/lib/base-path";
+import { useTransport } from "@/lib/transport-context";
 import { safeNext } from "@/lib/login-redirect";
 
 
@@ -58,13 +60,9 @@ function readNsCookie(): string {
 }
 
 export default function LoginPage() {
-  return (
-    <SealGate>
-      <Suspense fallback={null}>
-        <LoginForm />
-      </Suspense>
-    </SealGate>
-  );
+  const { hardened } = useTransport();
+  const form = <Suspense fallback={null}><LoginForm /></Suspense>;
+  return hardened ? form : <SealGate>{form}</SealGate>;
 }
 
 async function startOidc(
@@ -82,16 +80,15 @@ async function startOidc(
         email: opts.email || undefined,
       }),
     });
-    const data = await res.json();
-    if (!res.ok) return { error: data.error ?? "OIDC start failed" };
-    return { authUrl: data.authUrl };
-  } catch {
-    return { error: "Network error — is OpenBao reachable?" };
+    return await readApiJson<{ authUrl: string }>(res);
+  } catch (err) {
+    return { error: err instanceof BaoError ? err.message : "Network error — is OpenBao reachable?" };
   }
 }
 
 function LoginForm() {
   const client = useQueryClient();
+  const { hardened } = useTransport();
   const search = useSearchParams();
   const [method, setMethod] = useState("token");
   const [f, setF] = useState({
@@ -122,21 +119,9 @@ function LoginForm() {
   useEffect(() => {
     // sys/internal/ui/mounts is unauthenticated and returns only methods tuned
     // with listing_visibility=unauth — exactly what belongs on the login page.
-    fetch("/v1/sys/internal/ui/mounts")
+    fetch(`${API_BASE}/auth/methods`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        const auth = (d?.data?.auth ?? {}) as Record<
-          string,
-          { type: string; description?: string }
-        >;
-        setDiscovered(
-          Object.entries(auth).map(([path, v]) => ({
-            path,
-            type: v.type,
-            description: v.description,
-          })),
-        );
-      })
+      .then((d) => setDiscovered(d?.methods ?? []))
       .catch(() => {});
     fetch(`${API_BASE}/ui-config`)
       .then((r) => (r.ok ? r.json() : { config: {} }))
@@ -199,14 +184,7 @@ function LoginForm() {
     setLoading(true);
     try {
       if (method === "oidc") {
-        const res = await fetch(OIDC_START, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mount: f.mount || undefined, role: f.role || undefined }),
-        });
-        const data = await res.json();
-        if (!res.ok) return setError(data.error ?? "OIDC start failed");
-        window.location.href = data.authUrl;
+        await redirectOidc(f.mount, { role: f.role });
         return;
       }
 
@@ -224,16 +202,12 @@ function LoginForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error ?? "Login failed");
-        return;
-      }
+      await readApiJson(res);
       await client.cancelQueries();
       client.clear();
       window.location.replace(safeNext(search.get("next")));
-    } catch {
-      setError("Network error — is OpenBao reachable?");
+    } catch (err) {
+      setError(err instanceof BaoError ? err.message : "Network error — is OpenBao reachable?");
     } finally {
       setLoading(false);
     }
@@ -354,6 +328,7 @@ function LoginForm() {
           )}
           <CardTitle className="text-center text-xl">{title}</CardTitle>
           <CardDescription className="text-center">{subtitle}</CardDescription>
+          {hardened && <p className="text-sm text-muted-foreground">To initialize or unseal this instance, use the OpenBao operator CLI.</p>}
         </CardHeader>
         <CardContent>
           {error ? (

@@ -1,32 +1,35 @@
 import { cookies } from "next/headers";
 
-/**
- * The OpenBao token is stored in an httpOnly cookie so it is never exposed to
- * client-side JavaScript. All authenticated calls go through the BFF, which
- * reads the token from this cookie server-side.
- */
-export const COOKIE_NAME = process.env.BAO_COOKIE_NAME ?? "bao_token";
+import { COOKIE_NAME, ISSUED_COOKIE_NAME, cookieOptions } from "@/lib/session-cookies";
 
-const isProd = process.env.NODE_ENV === "production";
+// Expire the former default on sign-in or logout, without trusting it as a credential.
+const previousName = process.env.BAO_COOKIE_NAME ?? "bao_token";
+const sessionNames = new Set([COOKIE_NAME, ISSUED_COOKIE_NAME, previousName]);
 
-export async function getToken(): Promise<string | undefined> {
+export async function getSessionToken() {
   const store = await cookies();
-  return store.get(COOKIE_NAME)?.value;
+  const issued = store.get(ISSUED_COOKIE_NAME)?.value;
+  if (issued) return { token: issued, issued: true };
+  const token = store.get(COOKIE_NAME)?.value;
+  if (token) return { token, issued: false };
 }
 
-export async function setToken(token: string, maxAgeSeconds: number) {
+export async function getToken() {
+  return (await getSessionToken())?.token;
+}
+
+export async function setToken(token: string, ttl: number, issued = false) {
   const store = await cookies();
-  store.set(COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: "lax",
-    path: "/",
-    // Fall back to a session cookie when OpenBao reports no lease duration.
-    maxAge: maxAgeSeconds > 0 ? maxAgeSeconds : undefined,
-  });
+  const name = issued ? ISSUED_COOKIE_NAME : COOKIE_NAME;
+  for (const other of sessionNames) {
+    if (other !== name && store.has(other)) store.set(other, "", { ...cookieOptions, maxAge: 0 });
+  }
+  store.set(name, token, { ...cookieOptions, maxAge: ttl > 0 ? ttl : undefined });
 }
 
 export async function clearToken() {
   const store = await cookies();
-  store.delete(COOKIE_NAME);
+  for (const name of sessionNames) {
+    if (store.has(name)) store.set(name, "", { ...cookieOptions, maxAge: 0 });
+  }
 }

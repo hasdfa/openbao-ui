@@ -2,8 +2,7 @@
 // environment (KV mount) + secret path + auth approach, produce copy-paste
 // snippets for consuming the secret from their own app.
 //
-// In the single-image deployment OpenBao is reachable through the UI's own
-// origin (the BFF proxies /v1/* to OpenBao), so `addr` is the browser origin.
+// The caller selects the browser origin or the configured native API origin.
 
 export type GuideAuth = "token" | "approle";
 

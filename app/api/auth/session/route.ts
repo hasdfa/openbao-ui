@@ -20,7 +20,7 @@ export async function GET() {
       policies: lookup.data.policies,
       ttl: lookup.data.ttl,
       renewable: lookup.data.renewable,
-    });
+    }, { headers: { "cache-control": "no-store" } });
   } catch (err) {
     if (err instanceof OpenBaoRequestError && err.status === 403) {
       await clearToken();

@@ -4,7 +4,7 @@
 # Single image that runs BOTH the OpenBao server and our Next.js BFF/UI.
 #   - OpenBao listens internally on 127.0.0.1:8200
 #   - Next.js (standalone) listens on 0.0.0.0:3000 and is the only exposed port
-#   - Next proxies /v1/* to OpenBao (see next.config.ts rewrites)
+#   - In compatibility mode Next proxies /v1/* and /ui/* to OpenBao
 ###############################################################################
 
 # Keep the local default in sync with .openbao-version and .openbao-image.

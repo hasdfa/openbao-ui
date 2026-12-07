@@ -202,7 +202,13 @@ jobs:
         env:
           E2E_BASE_URL: http://localhost:3000
           E2E_TOKEN: root
+          E2E_TRANSPORT: compatibility
         run: pnpm e2e
+
+      - name: Test hardened transport on the same image
+        env:
+          CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
+        run: docker/test-hardened-transport.sh "$CANDIDATE_IMAGE"
 
       - name: Test storage migration from `file`
         env:
