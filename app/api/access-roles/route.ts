@@ -3,7 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { getConfig, setConfig } from "@/lib/db";
 import { authorizeMetadata } from "@/lib/metadata-auth";
-import { isOperator } from "@/lib/ui-admin";
+import { metadataResponse } from "@/lib/metadata-response";
+import { isAccessRole } from "@/lib/metadata-validation";
+import { readJsonObject } from "@/lib/request-body";
+import { requireOperator } from "@/lib/ui-admin";
 
 /**
  * Definitions of scoped access roles (shareable env groups + project-specific
@@ -23,7 +26,7 @@ export async function GET(req: NextRequest) {
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  return NextResponse.json({ roles: getConfig<unknown[]>(key(ns)) ?? [] });
+  return metadataResponse(() => ({ roles: getConfig<unknown[]>(key(ns)) ?? [] }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -37,25 +40,15 @@ export async function PUT(req: NextRequest) {
     );
   }
   // Namespace from the caller's header gates the operator check and the key.
-  if (!(await isOperator(auth.token, ns))) {
-    return NextResponse.json(
-      { errors: ["forbidden: requires mount-management capability"] },
-      { status: 403 },
-    );
+  const denied = await requireOperator(auth.token, ns);
+  if (denied) return denied;
+  const body = await readJsonObject(req, 2 * 1024 * 1024);
+  if (body instanceof Response) return body;
+  if (!Array.isArray(body.roles) || !body.roles.every(isAccessRole)) {
+    return NextResponse.json({ errors: ["expected an array of access role definitions"] }, { status: 400 });
   }
-  let body: { roles?: unknown[] };
-  try {
-    body = (await req.json()) as typeof body;
-  } catch {
-    return NextResponse.json({ errors: ["invalid JSON"] }, { status: 400 });
-  }
-  if (!Array.isArray(body.roles)) {
-    return NextResponse.json({ errors: ["roles must be an array"] }, { status: 400 });
-  }
-  try {
+  return metadataResponse(() => {
     setConfig(key(ns), body.roles);
-    return NextResponse.json({ roles: body.roles });
-  } catch {
-    return NextResponse.json({ errors: ["could not save roles"] }, { status: 500 });
-  }
+    return { roles: body.roles };
+  });
 }

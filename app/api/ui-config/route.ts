@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { getConfig, setConfig } from "@/lib/db";
+import { metadataResponse } from "@/lib/metadata-response";
+import { isStringArray } from "@/lib/metadata-validation";
 import {
   googleLoginHint,
   normalizeDomain,
@@ -9,9 +11,10 @@ import {
   safeBaoName,
   type OidcDomainRoles,
 } from "@/lib/oidc-domains";
+import { isJsonObject, readJsonObject } from "@/lib/request-body";
 import { configuredOrigin } from "@/lib/request-origin";
 import { getToken } from "@/lib/session";
-import { isOperator } from "@/lib/ui-admin";
+import { requireOperator } from "@/lib/ui-admin";
 
 /**
  * UI configuration (branding + login customization).
@@ -58,22 +61,19 @@ function parseOidcDomainRoles(
 }
 
 const CONFIG_KEY = "ui";
-
-// Fields safe to expose without authentication (login page branding).
-const PUBLIC_KEYS = [
-  "branding",
-  "defaultLoginMethod",
-  "hideTokenLogin",
-  "loginMethodOrder",
-] as const;
+const BRANDING_KEYS = new Set(["title", "subtitle", "logoUrl", "accent"]);
 
 type UiConfig = Record<string, unknown>;
 
-export async function GET() {
-  const cfg = (getConfig<UiConfig>(CONFIG_KEY) ?? {}) as UiConfig;
+function publicConfig() {
+  const cfg = getConfig<UiConfig>(CONFIG_KEY) ?? {};
   const pub: UiConfig = {};
-  for (const k of PUBLIC_KEYS) {
-    if (k in cfg) pub[k] = cfg[k];
+  if (typeof cfg.defaultLoginMethod === "string") pub.defaultLoginMethod = cfg.defaultLoginMethod;
+  if (typeof cfg.hideTokenLogin === "boolean") pub.hideTokenLogin = cfg.hideTokenLogin;
+  if (isStringArray(cfg.loginMethodOrder)) pub.loginMethodOrder = cfg.loginMethodOrder;
+  if (isJsonObject(cfg.branding)) {
+    pub.branding = Object.fromEntries(Object.entries(cfg.branding)
+      .filter(([field, value]) => BRANDING_KEYS.has(field) && typeof value === "string"));
   }
   // Surface the OPENBAO_UI_PUBLIC_URL override (if set) so client-side setup —
   // e.g. the Google wizard registering allowed_redirect_uris — derives the same
@@ -85,7 +85,11 @@ export async function GET() {
   if (spec) {
     pub.oidcNeedsEmail = googleLoginHint(spec.roles ?? [], spec.fallbackRole).askEmail;
   }
-  return NextResponse.json({ config: pub });
+  return pub;
+}
+
+export async function GET() {
+  return metadataResponse(() => ({ config: publicConfig() }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -101,24 +105,18 @@ export async function PUT(req: NextRequest) {
   }
   // Global setting → require mount-management capability in the ROOT namespace,
   // not whatever namespace the caller is currently browsing.
-  if (!(await isOperator(token, ""))) {
-    return NextResponse.json(
-      { errors: ["forbidden: requires mount-management capability"] },
-      { status: 403 },
-    );
-  }
+  const denied = await requireOperator(token, "");
+  if (denied) return denied;
 
-  let body: UiConfig;
-  try {
-    body = (await req.json()) as UiConfig;
-  } catch {
-    return NextResponse.json({ errors: ["invalid JSON"] }, { status: 400 });
-  }
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json(
-      { errors: ["body must be a JSON object"] },
-      { status: 400 },
-    );
+  const body = await readJsonObject(req, 16 * 1024);
+  if (body instanceof Response) return body;
+  const { branding, defaultLoginMethod, hideTokenLogin, loginMethodOrder } = body;
+  if ((branding != null && (!isJsonObject(branding) ||
+      !Object.entries(branding).every(([key, value]) => BRANDING_KEYS.has(key) && typeof value === "string"))) ||
+      (defaultLoginMethod != null && typeof defaultLoginMethod !== "string") ||
+      (hideTokenLogin != null && typeof hideTokenLogin !== "boolean") ||
+      (loginMethodOrder != null && !isStringArray(loginMethodOrder))) {
+    return NextResponse.json({ errors: ["invalid login settings"] }, { status: 400 });
   }
 
   if ("oidcDomainRoles" in body && body.oidcDomainRoles != null) {
@@ -129,15 +127,9 @@ export async function PUT(req: NextRequest) {
     body.oidcDomainRoles = parsed.spec;
   }
 
-  const current = (getConfig<UiConfig>(CONFIG_KEY) ?? {}) as UiConfig;
-  const merged = { ...current, ...body };
-  try {
+  return metadataResponse(() => {
+    const merged = { ...getConfig<UiConfig>(CONFIG_KEY), ...body };
     setConfig(CONFIG_KEY, merged);
-    return NextResponse.json({ config: merged });
-  } catch {
-    return NextResponse.json(
-      { errors: ["could not save config"] },
-      { status: 500 },
-    );
-  }
+    return { config: merged };
+  });
 }

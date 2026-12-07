@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { getConfig, setConfig } from "@/lib/db";
 import { authorizeMetadata } from "@/lib/metadata-auth";
+import { metadataResponse } from "@/lib/metadata-response";
+import { isJsonObject, readJsonObject } from "@/lib/request-body";
 
 /**
  * Per-namespace onboarding progress for the "Getting started" checklist.
@@ -23,7 +25,7 @@ export async function GET(req: NextRequest) {
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  return NextResponse.json({ onboarding: getConfig<Onboarding>(key(ns)) ?? {} });
+  return metadataResponse(() => ({ onboarding: getConfig<Onboarding>(key(ns)) ?? {} }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -36,26 +38,21 @@ export async function PUT(req: NextRequest) {
       { status: 403 },
     );
   }
-  let body: Onboarding & { namespace?: string };
-  try {
-    body = (await req.json()) as typeof body;
-  } catch {
-    return NextResponse.json({ errors: ["invalid JSON"] }, { status: 400 });
+  const body = await readJsonObject(req, 16 * 1024);
+  if (body instanceof Response) return body;
+  const { dismissed, steps } = body;
+  if ((dismissed !== undefined && typeof dismissed !== "boolean") ||
+      (steps !== undefined && (!isJsonObject(steps) || !Object.values(steps).every((v) => typeof v === "boolean")))) {
+    return NextResponse.json({ errors: ["invalid onboarding progress"] }, { status: 400 });
   }
-  // Use only the canonical, authorized namespace for the storage key.
-  const current = (getConfig<Onboarding>(key(ns)) ?? {}) as Onboarding;
-  const merged: Onboarding = {
-    ...current,
-    ...(body.dismissed !== undefined ? { dismissed: body.dismissed } : {}),
-    steps: { ...current.steps, ...body.steps },
-  };
-  try {
+  return metadataResponse(() => {
+    const current = getConfig<Onboarding>(key(ns)) ?? {};
+    const merged = {
+      ...current,
+      ...(dismissed !== undefined ? { dismissed } : {}),
+      steps: { ...current.steps, ...steps },
+    };
     setConfig(key(ns), merged);
-    return NextResponse.json({ onboarding: merged });
-  } catch {
-    return NextResponse.json(
-      { errors: ["could not save onboarding"] },
-      { status: 500 },
-    );
-  }
+    return { onboarding: merged };
+  });
 }

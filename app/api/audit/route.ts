@@ -1,9 +1,9 @@
-import { open, readFile, stat } from "node:fs/promises";
+import { open } from "node:fs/promises";
 
 import { NextResponse } from "next/server";
 
 import { parseAuditLog } from "@/lib/audit-parse";
-import { openbao } from "@/lib/openbao";
+import { openbao, OpenBaoRequestError } from "@/lib/openbao";
 import { getToken } from "@/lib/session";
 
 const AUDIT_LOG_PATH = process.env.AUDIT_LOG_PATH ?? "/bao/file/audit.log";
@@ -13,14 +13,14 @@ const MAX_READ_BYTES = 512 * 1024;
 
 /** Read the whole file, or just the trailing window for large files. */
 async function readRecentAuditLog(): Promise<string> {
-  const { size } = await stat(AUDIT_LOG_PATH);
-  if (size <= MAX_READ_BYTES) return readFile(AUDIT_LOG_PATH, "utf8");
-
   const fh = await open(AUDIT_LOG_PATH, "r");
   try {
-    const buf = Buffer.alloc(MAX_READ_BYTES);
-    await fh.read(buf, 0, MAX_READ_BYTES, size - MAX_READ_BYTES);
-    const text = buf.toString("utf8");
+    const { size } = await fh.stat();
+    const length = Math.min(size, MAX_READ_BYTES);
+    const buf = Buffer.alloc(length);
+    const { bytesRead } = await fh.read(buf, 0, length, size - length);
+    const text = buf.toString("utf8", 0, bytesRead);
+    if (size <= MAX_READ_BYTES) return text;
     // Drop the partial first line so parseAuditLog only sees whole entries.
     const nl = text.indexOf("\n");
     return nl >= 0 ? text.slice(nl + 1) : text;
@@ -51,15 +51,21 @@ export async function GET() {
     if (!allowed.some((c) => ["read", "list", "sudo", "root"].includes(c))) {
       return NextResponse.json({ errors: ["forbidden"] }, { status: 403 });
     }
-  } catch {
-    return NextResponse.json({ errors: ["forbidden"] }, { status: 403 });
+  } catch (error) {
+    if (error instanceof OpenBaoRequestError && [400, 403, 404].includes(error.status)) {
+      return NextResponse.json({ errors: ["forbidden"] }, { status: 403 });
+    }
+    return NextResponse.json({ errors: ["could not check audit permission"] }, { status: 502 });
   }
 
   let content: string;
   try {
     content = await readRecentAuditLog();
-  } catch {
-    return NextResponse.json({ available: false, records: [] });
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return NextResponse.json({ available: false, records: [] });
+    }
+    return NextResponse.json({ errors: ["could not read the audit log file"] }, { status: 503 });
   }
 
   return NextResponse.json({ available: true, records: parseAuditLog(content) });

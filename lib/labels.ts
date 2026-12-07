@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { API_BASE } from "@/lib/base-path";
+import { readApiJson } from "@/lib/bao-client";
 
 import { useNamespace } from "@/lib/namespace";
 
@@ -40,8 +41,7 @@ export function useLabels(ns?: string) {
         `${API_BASE}/labels?namespace=${encodeURIComponent(target)}`,
         { headers: { "x-vault-namespace": target } },
       );
-      if (!res.ok) return {};
-      const data = (await res.json()) as { labels?: Label[] };
+      const data = await readApiJson<{ labels?: Label[] }>(res);
       const map: LabelMap = {};
       for (const l of data.labels ?? []) map[labelKey(l.scope, l.ref)] = l;
       return map;
@@ -74,13 +74,7 @@ export function useSetLabel(ns?: string) {
         },
         body: JSON.stringify({ namespace: target, ...input }),
       });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as {
-          errors?: string[];
-        };
-        throw new Error(data.errors?.[0] ?? `Request failed (${res.status})`);
-      }
-      return res.json();
+      return readApiJson(res);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ui-labels", target] }),
   });
@@ -103,10 +97,7 @@ export function useClearLabel(ns?: string) {
         headers: { "Content-Type": "application/json", "x-vault-namespace": target },
         body: JSON.stringify({ namespace: target, scope: input.scope, ref: input.ref }),
       });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { errors?: string[] };
-        throw new Error(data.errors?.[0] ?? `Request failed (${res.status})`);
-      }
+      await readApiJson(res);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ui-labels", target] }),
   });

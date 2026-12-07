@@ -5,7 +5,7 @@ import { API_BASE } from "@/lib/base-path";
 
 import { buildAccessPolicy, type AccessLevel, type EnvTarget } from "@/lib/access-policy";
 import { resolveEnvs, type EnvSelector } from "@/lib/access-roles";
-import { baoFetch, BaoError } from "@/lib/bao-client";
+import { baoFetch, BaoError, readApiJson } from "@/lib/bao-client";
 import { safeAuthMount, safeBaoName } from "@/lib/oidc-domains";
 import { useNamespace } from "@/lib/namespace";
 
@@ -69,12 +69,9 @@ async function fetchProjectCredentials(namespace: string): Promise<ProjectCreden
   const res = await fetch(`${API_BASE}/project-credentials`, {
     headers: { "x-vault-namespace": namespace },
   });
-  if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { errors?: string[] };
-    throw new Error(data.errors?.[0] ?? `Could not load project credentials (${res.status})`);
-  }
-  const data = (await res.json()) as { creds?: ProjectCredential[] };
-  return data.creds ?? [];
+  const data = await readApiJson<{ creds: ProjectCredential[] }>(res);
+  if (!Array.isArray(data.creds)) throw new Error("Could not read the project credential list");
+  return data.creds;
 }
 
 export function useProjectCredentials() {
@@ -93,10 +90,7 @@ function useSaveProjectCredentials() {
       headers: { "Content-Type": "application/json", "x-vault-namespace": namespace },
       body: JSON.stringify({ creds }),
     });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { errors?: string[] };
-      throw new Error(data.errors?.[0] ?? `Request failed (${res.status})`);
-    }
+    await readApiJson(res);
   };
 }
 
