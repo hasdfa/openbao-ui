@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 
 import { trapDialogTab } from "@/components/ui/dialog";
 import { useTheme } from "@/components/theme";
+import { BASE_PATH } from "@/lib/base-path";
 import { useMounts } from "@/lib/kv";
 import { secretsHref } from "@/lib/secrets-href";
 import { useUnsavedGuard } from "@/lib/unsaved";
@@ -69,6 +70,7 @@ export function CommandPalette() {
   const go = React.useCallback(
     (href: string) => () => {
       setOpen(false);
+      if (window.location.pathname.replace(/\/$/, "") === (BASE_PATH + href).replace(/\/$/, "")) return;
       guard(() => router.push(href));
     },
     [guard, router],

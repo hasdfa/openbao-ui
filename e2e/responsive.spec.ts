@@ -111,6 +111,11 @@ test("policy navigation keeps the desktop inset and guards the mobile draft", as
   const name = page.getByLabel("Policy name");
   await name.fill("synthetic-policy");
   await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: /Search/ }).press("Enter");
+  await page.getByRole("textbox", { name: "Jump to" }).fill("Access · Policies");
+  await page.getByRole("textbox", { name: "Jump to" }).press("Enter");
+  await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Discard unsaved changes?" })).toHaveCount(0);
   await page.getByRole("link", { name: "Guides", exact: true }).press("Enter");
   const confirm = page.getByRole("dialog", { name: "Discard unsaved changes?" });
   await expect(confirm.getByRole("button", { name: "Close", exact: true })).toBeFocused();
