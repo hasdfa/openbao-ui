@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 ###############################################################################
 # Single image that runs BOTH the OpenBao server and our Next.js BFF/UI.
@@ -7,24 +7,20 @@
 #   - Next proxies /v1/* to OpenBao (see next.config.ts rewrites)
 ###############################################################################
 
-# OpenBao binary source. The image is tagged to match this exact OpenBao
-# version (tag parity) and the `bao` binary copied below comes from it. Keep
-# OPENBAO_VERSION in sync with the repo's `.openbao-version` pin — CI passes it
-# explicitly (`--build-arg OPENBAO_VERSION=$(cat .openbao-version)`); this
-# default is just the fallback for ad-hoc local builds.
-#   docker build --build-arg OPENBAO_VERSION=2.7.3 .
-# Or override the whole ref to pin a digest:
-#   docker build --build-arg OPENBAO_IMAGE=quay.io/openbao/openbao@sha256:… .
-ARG OPENBAO_VERSION=2.7.3
-ARG OPENBAO_IMAGE=quay.io/openbao/openbao:${OPENBAO_VERSION}
+# Keep the local default in sync with .openbao-version and .openbao-image.
+# OPENBAO_VERSION selects another tag; OPENBAO_IMAGE can override the full ref.
+ARG OPENBAO_VERSION
+ARG OPENBAO_IMAGE=quay.io/openbao/openbao:${OPENBAO_VERSION:-2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9}
 # The last OpenBao that can read `file` storage. Only the entrypoint's one-time
 # migration of volumes from older images runs it; drop once those are migrated.
-ARG LEGACY_OPENBAO_VERSION=2.6.3
+ARG LEGACY_OPENBAO_VERSION
+ARG LEGACY_OPENBAO_IMAGE=quay.io/openbao/openbao:${LEGACY_OPENBAO_VERSION:-2.6.3@sha256:a60afafda36337abe833c4a63894bf1095098f29abea4091e7e555a33dd52889}
+ARG NODE_IMAGE=node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
 FROM ${OPENBAO_IMAGE} AS openbao
-FROM quay.io/openbao/openbao:${LEGACY_OPENBAO_VERSION} AS openbao-legacy
+FROM ${LEGACY_OPENBAO_IMAGE} AS openbao-legacy
 
 # --- Stage 1: install dependencies ------------------------------------------
-FROM node:22-alpine AS deps
+FROM ${NODE_IMAGE} AS deps
 RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml* ./
@@ -34,16 +30,17 @@ COPY package.json pnpm-lock.yaml* ./
 RUN if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install; fi
 
 # --- Stage 2: build the Next.js standalone output ---------------------------
-FROM node:22-alpine AS builder
+FROM ${NODE_IMAGE} AS builder
 RUN corepack enable
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_PUBLIC_BUILD_REVISION
 RUN pnpm build
 
 # --- Stage 3: runtime (Node + the OpenBao binary) ---------------------------
-FROM node:22-alpine AS runner
+FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -73,10 +70,6 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/docker-entrypoint.sh \
   && mkdir -p /bao/file \
   && addgroup -S bao && adduser -S bao -G bao \
   && chown -R bao:bao /bao /app
-
-# Dev mode is the default so login works out of the box; disable for production.
-ENV BAO_DEV=1
-ENV BAO_DEV_ROOT_TOKEN_ID=root
 
 EXPOSE 3000
 USER bao

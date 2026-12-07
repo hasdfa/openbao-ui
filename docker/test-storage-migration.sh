@@ -8,7 +8,7 @@
 set -euo pipefail
 
 IMAGE="${1:?usage: $0 <image>}"
-LEGACY="quay.io/openbao/openbao:${LEGACY_OPENBAO_VERSION:-2.6.3}"
+LEGACY="quay.io/openbao/openbao:${LEGACY_OPENBAO_VERSION:-2.6.3@sha256:a60afafda36337abe833c4a63894bf1095098f29abea4091e7e555a33dd52889}"
 VOL="bao-migration-test-$$"
 PORT="${PORT:-38200}"
 A="http://127.0.0.1:${PORT}/v1"
@@ -53,7 +53,7 @@ docker stop -t 20 "$VOL-legacy" >/dev/null
 for boot in 1 2 3; do
   echo "--- boot $boot with $IMAGE"
   if [ "$boot" = 1 ]; then
-    docker run -d --init --name "$VOL-new" -e BAO_DEV=0 -p "127.0.0.1:${PORT}:3000" -v "$VOL:/bao/file" "$IMAGE" >/dev/null
+    docker run -d --init --name "$VOL-new" -p "127.0.0.1:${PORT}:3000" -v "$VOL:/bao/file" "$IMAGE" >/dev/null
   else
     docker restart -t 20 "$VOL-new" >/dev/null
   fi

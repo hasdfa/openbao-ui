@@ -21,9 +21,14 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files
-.env
-.env*.local
+# Local credentials and runtime data
+.env*
+!/.env.example
+.npmrc
+*.key
+*.p12
+*.pfx
+/data/
 
 # typescript
 *.tsbuildinfo

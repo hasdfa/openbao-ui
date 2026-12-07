@@ -1,0 +1,18 @@
+name: openbao-ui-dev
+
+services:
+  openbao-ui:
+    build:
+      context: .
+    image: openbao-ui:dev
+    init: true
+    pids_limit: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      BAO_DEV: "1"
+      BAO_DEV_ROOT_TOKEN_ID: ${BAO_DEV_ROOT_TOKEN_ID:?set a development-only token in .env}

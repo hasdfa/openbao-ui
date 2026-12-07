@@ -2,8 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 // E2E runs against an already-running stack (UI + OpenBao). The easiest way to
 // get one is the single image:
-//   docker run --init -p 3000:3000 -e BAO_DEV=1 -e BAO_DEV_ROOT_TOKEN_ID=root openbao-ui
-// then: E2E_TOKEN=root pnpm e2e
+//   BAO_DEV_ROOT_TOKEN_ID=local-dev-token docker compose -f docker-compose.dev.yml up --build
+// then: E2E_TOKEN=local-dev-token pnpm e2e
 export default defineConfig({
   testDir: "./e2e",
   // Suites share one OpenBao instance and mutate auth/branding configuration.

@@ -21,7 +21,8 @@ wait_up() { for _ in $(seq 90); do curl -sf -o /dev/null "$A/sys/seal-status" &&
 wait_unsealed() { for _ in $(seq 30); do [ "$(status sealed 2>/dev/null)" = False ] && return 0; sleep 1; done; fail "$1"; }
 start() {
   docker rm -f "$NAME" >/dev/null 2>&1 || true
-  docker run -d --init --name "$NAME" -e BAO_DEV=0 -p "127.0.0.1:${PORT}:3000" -v "$NAME:/bao/file" "$@" "$IMAGE" >/dev/null
+  docker run -d --init --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=256 \
+    --name "$NAME" -p "127.0.0.1:${PORT}:3000" -v "$NAME:/bao/file" "$@" "$IMAGE" >/dev/null
   wait_up
 }
 
@@ -57,8 +58,18 @@ for boot in 1 2; do
   echo "ok: restart $boot unsealed by itself, data intact"
 done
 
-# The key is for OpenBao only: the Next.js server must not have it in its environment.
-if docker exec "$NAME" sh -c 'pids=$(pgrep -x node) || exit 1; for p in $pids; do tr "\0" "\n" < /proc/$p/environ | grep -q "^BAO_SEAL_STATIC_KEY=" && exit 1; done; exit 0'; then
+# Next.js sets its own process name, so identify it by the Node executable.
+if docker exec "$NAME" sh -ec '
+  node_path=$(command -v node)
+  found=0
+  for proc in /proc/[0-9]*; do
+    [ "$(readlink "$proc/exe" 2>/dev/null)" = "$node_path" ] || continue
+    found=1
+    environment=$(tr "\0" "\n" < "$proc/environ")
+    if printf "%s\n" "$environment" | grep -q "^BAO_SEAL_STATIC_KEY="; then exit 1; fi
+  done
+  test "$found" -eq 1
+'; then
   echo "ok: the UI process does not have the key"
 else
   fail "the UI process has BAO_SEAL_STATIC_KEY in its environment, or it is not running"

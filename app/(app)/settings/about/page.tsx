@@ -6,6 +6,7 @@ import { Logo } from "@/components/logo";
 import { useSealStatus } from "@/lib/system";
 
 const LINKS = [
+  { label: "Source repository", href: "https://github.com/hasdfa/openbao-ui" },
   { label: "OpenBao documentation", href: "https://openbao.org/docs/" },
   { label: "OpenBao API", href: "https://openbao.org/api-docs/" },
   { label: "Brand guidelines", href: "https://openbao.org/community/policies/brand" },
@@ -13,6 +14,7 @@ const LINKS = [
 
 export default function AboutPage() {
   const seal = useSealStatus();
+  const revision = process.env.NEXT_PUBLIC_BUILD_REVISION;
 
   return (
     <div className="max-w-2xl px-4 py-6 md:px-8">
@@ -25,6 +27,12 @@ export default function AboutPage() {
           <dd className="font-mono">{seal.data?.type ?? "…"}</dd>
           <dt className="text-muted-foreground">UI</dt>
           <dd className="font-mono">openbao-ui 0.1.0</dd>
+          {revision && /^[0-9a-f]{7,40}$/i.test(revision) ? (
+            <>
+              <dt className="text-muted-foreground">Build</dt>
+              <dd className="font-mono" title={revision}>{revision.slice(0, 12)}</dd>
+            </>
+          ) : null}
         </dl>
 
         <div className="mt-6 flex flex-col items-center gap-1">

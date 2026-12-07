@@ -5,14 +5,22 @@ on:
   push:
     branches: [main]
 
+env:
+  NEXT_PUBLIC_BUILD_REVISION: ${{ github.sha }}
+
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Lint & build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
           cache: pnpm
@@ -28,10 +36,14 @@ jobs:
     name: E2E (Playwright vs real OpenBao)
     # Playwright 1.60 has no Chromium system packages for Ubuntu 26.04 (`ubuntu-latest`).
     runs-on: ubuntu-24.04
+    env:
+      E2E_TOKEN: local-e2e-token
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
           cache: pnpm
@@ -53,10 +65,10 @@ jobs:
           cp -r public ci-ctx/app/public
           cp docker/entrypoint.sh docker/docker-entrypoint.sh docker/openbao.hcl ci-ctx/
           docker build -f docker/Dockerfile.runtime \
-            --build-arg OPENBAO_VERSION="$(tr -d '[:space:]' < .openbao-version)" \
+            --build-arg OPENBAO_IMAGE="$(cat .openbao-image)" \
             -t openbao-ui:ci ci-ctx
-          docker run -d --name openbao-ui --init -p 3000:3000 \
-            -e BAO_DEV=1 -e BAO_DEV_ROOT_TOKEN_ID=root openbao-ui:ci
+          docker run -d --name openbao-ui --init -p 127.0.0.1:3000:3000 \
+            -e BAO_DEV=1 -e BAO_DEV_ROOT_TOKEN_ID="$E2E_TOKEN" openbao-ui:ci
           ok=""
           for i in $(seq 1 60); do
             if [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/ui2/login)" = "200" ]; then
@@ -64,14 +76,18 @@ jobs:
             fi
             sleep 1
           done
-          if [ -z "$ok" ]; then echo "::error::app not ready"; docker logs openbao-ui; exit 1; fi
+          if [ -z "$ok" ]; then echo "::error::app not ready"; exit 1; fi
+          logs="$(docker logs openbao-ui 2>&1)"
+          if [[ "$logs" == *"$E2E_TOKEN"* || "$logs" == *"Unseal Key:"* ]]; then
+            echo "::error::OpenBao dev credentials appeared in container logs"
+            exit 1
+          fi
 
       - run: pnpm exec playwright install --with-deps chromium
 
       - name: Run smoke tests
         env:
           E2E_BASE_URL: http://localhost:3000
-          E2E_TOKEN: root
         run: pnpm e2e
 
       # Volumes from pre-raft images must come up on this one with their data.
@@ -82,13 +98,13 @@ jobs:
       - name: Auto-unseal with a static key
         run: docker/test-static-seal.sh openbao-ui:ci
 
-      - name: Container logs on failure
+      - name: Container status on failure
         if: failure()
-        run: docker logs openbao-ui || true
+        run: docker inspect --format 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' openbao-ui || true
 
       - name: Upload test artifacts on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: playwright-results
           path: test-results/
