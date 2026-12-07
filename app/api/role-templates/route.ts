@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { getConfig, setConfig } from "@/lib/db";
-import { DEFAULT_ROLE_TEMPLATES, type RoleTemplate } from "@/lib/role-defaults";
 import { authorizeMetadata } from "@/lib/metadata-auth";
-import { isOperator } from "@/lib/ui-admin";
+import { metadataResponse } from "@/lib/metadata-response";
+import { isRoleTemplate } from "@/lib/metadata-validation";
+import { readJsonObject } from "@/lib/request-body";
+import { DEFAULT_ROLE_TEMPLATES, type RoleTemplate } from "@/lib/role-defaults";
+import { requireOperator } from "@/lib/ui-admin";
 
 /**
  * Role-template catalog (the Team view's standard roles), per namespace. The
@@ -25,8 +28,7 @@ export async function GET(req: NextRequest) {
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  const stored = getConfig<RoleTemplate[]>(key(ns));
-  return NextResponse.json({ templates: stored ?? DEFAULT_ROLE_TEMPLATES });
+  return metadataResponse(() => ({ templates: getConfig<RoleTemplate[]>(key(ns)) ?? DEFAULT_ROLE_TEMPLATES }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -41,32 +43,19 @@ export async function PUT(req: NextRequest) {
   }
   // Namespace comes from the caller's header and gates the operator check, so
   // templates can only be written for a namespace the caller administers.
-  if (!(await isOperator(auth.token, ns))) {
-    return NextResponse.json(
-      { errors: ["forbidden: requires mount-management capability"] },
-      { status: 403 },
-    );
-  }
+  const denied = await requireOperator(auth.token, ns);
+  if (denied) return denied;
 
-  let body: { templates?: RoleTemplate[] };
-  try {
-    body = (await req.json()) as typeof body;
-  } catch {
-    return NextResponse.json({ errors: ["invalid JSON"] }, { status: 400 });
-  }
-  if (!Array.isArray(body.templates)) {
+  const body = await readJsonObject(req, 2 * 1024 * 1024);
+  if (body instanceof Response) return body;
+  if (!Array.isArray(body.templates) || !body.templates.every(isRoleTemplate)) {
     return NextResponse.json(
-      { errors: ["templates must be an array"] },
+      { errors: ["expected an array of role templates"] },
       { status: 400 },
     );
   }
-  try {
+  return metadataResponse(() => {
     setConfig(key(ns), body.templates);
-    return NextResponse.json({ templates: body.templates });
-  } catch {
-    return NextResponse.json(
-      { errors: ["could not save templates"] },
-      { status: 500 },
-    );
-  }
+    return { templates: body.templates };
+  });
 }

@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { listLabels, upsertLabel, type LabelScope } from "@/lib/db";
 import { authorizeMetadata } from "@/lib/metadata-auth";
-import { isOperator } from "@/lib/ui-admin";
+import { metadataResponse } from "@/lib/metadata-response";
+import { readJsonObject } from "@/lib/request-body";
+import { requireOperator } from "@/lib/ui-admin";
 
 /**
  * UI "nicer naming" labels for namespaces / mounts / paths.
@@ -28,15 +30,10 @@ export async function GET(req: NextRequest) {
   if (scopeParam && !isScope(scopeParam)) {
     return NextResponse.json({ errors: ["invalid scope"] }, { status: 400 });
   }
-  try {
+  return metadataResponse(() => {
     const labels = listLabels(namespace, scopeParam as LabelScope | undefined);
-    return NextResponse.json({ labels });
-  } catch {
-    return NextResponse.json(
-      { errors: ["could not read labels"] },
-      { status: 500 },
-    );
-  }
+    return { labels };
+  });
 }
 
 export async function PUT(req: NextRequest) {
@@ -51,19 +48,11 @@ export async function PUT(req: NextRequest) {
   }
   // Authorize against — and store under — the caller's own namespace (header),
   // never a body-supplied namespace, so an operator in A can't write B's labels.
-  if (!(await isOperator(auth.token, namespace))) {
-    return NextResponse.json(
-      { errors: ["forbidden: requires mount-management capability"] },
-      { status: 403 },
-    );
-  }
+  const denied = await requireOperator(auth.token, namespace);
+  if (denied) return denied;
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await req.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ errors: ["invalid JSON"] }, { status: 400 });
-  }
+  const body = await readJsonObject(req, 16 * 1024);
+  if (body instanceof Response) return body;
 
   const scope = body.scope;
   const ref = body.ref;
@@ -74,7 +63,13 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ errors: ["ref is required"] }, { status: 400 });
   }
 
-  try {
+  if (["label", "description", "color", "env_group"].some(
+    (field) => body[field] != null && typeof body[field] !== "string",
+  )) {
+    return NextResponse.json({ errors: ["label fields must be strings or null"] }, { status: 400 });
+  }
+
+  return metadataResponse(() => {
     const label = upsertLabel({
       namespace,
       scope,
@@ -84,11 +79,6 @@ export async function PUT(req: NextRequest) {
       color: body.color,
       env_group: body.env_group,
     });
-    return NextResponse.json({ label });
-  } catch {
-    return NextResponse.json(
-      { errors: ["could not save label"] },
-      { status: 500 },
-    );
-  }
+    return { label };
+  });
 }

@@ -9,7 +9,7 @@
  * BFF's stateful layer governed by OpenBao's own authorization rather than
  * inventing a parallel permission system.
  */
-import { openbao } from "@/lib/openbao";
+import { openbao, OpenBaoRequestError } from "@/lib/openbao";
 
 const ADMIN_CAPS = new Set(["create", "update", "sudo", "root"]);
 
@@ -17,18 +17,21 @@ const ADMIN_CAPS = new Set(["create", "update", "sudo", "root"]);
 // `sys/mounts/*` or `sys/mounts/+` (delegated mount admin) is recognized too.
 const MOUNT_PATHS = ["sys/mounts", "sys/mounts/", "sys/mounts/_ui_probe"];
 
-export async function isOperator(
+export async function requireOperator(
   token: string,
   namespace?: string,
-): Promise<boolean> {
+): Promise<Response | undefined> {
   try {
     const res = await openbao.capabilitiesSelf(token, MOUNT_PATHS, namespace);
     const caps = MOUNT_PATHS.flatMap(
       (p) => (res.data?.[p] as string[] | undefined) ?? [],
     );
-    return caps.some((c) => ADMIN_CAPS.has(c));
-  } catch {
-    return false;
+    if (caps.some((c) => ADMIN_CAPS.has(c))) return;
+  } catch (error) {
+    if (!(error instanceof OpenBaoRequestError && [400, 403, 404].includes(error.status))) {
+      return Response.json({ errors: ["could not check operator permission"] }, { status: 502 });
+    }
   }
+  return Response.json({ errors: ["forbidden: requires mount-management capability"] }, { status: 403 });
 }
 

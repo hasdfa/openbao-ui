@@ -28,6 +28,23 @@ export class BaoError extends Error {
   }
 }
 
+function responseError(status: number, data: unknown): BaoError {
+  if (data && typeof data === "object") {
+    if ("errors" in data && Array.isArray(data.errors) && data.errors.length &&
+        data.errors.every((error) => typeof error === "string")) {
+      return new BaoError(status, data.errors);
+    }
+    if ("error" in data && typeof data.error === "string") return new BaoError(status, [data.error]);
+  }
+  return new BaoError(status, [`Request failed (${status})`]);
+}
+
+/** First-party JSON endpoints use the HTTP status and either of the existing error shapes. */
+export async function readApiJson<T>(res: Response): Promise<T> {
+  if (!res.ok) throw responseError(res.status, await res.json().catch(() => null));
+  return res.json() as Promise<T>;
+}
+
 export type BaoRequest = {
   path: string; // OpenBao path without /v1, e.g. "secret/data/foo"
   method?: string;
@@ -79,11 +96,6 @@ export async function baoFetch<T = unknown>({
   // BaoError via the status check below instead of throwing a parse error.
   const data = parseJsonSafe(text);
 
-  if (!res.ok) {
-    const errors: string[] = data?.errors?.length
-      ? data.errors
-      : [`Request failed (${res.status})`];
-    throw new BaoError(res.status, errors);
-  }
+  if (!res.ok) throw responseError(res.status, data);
   return data as T;
 }

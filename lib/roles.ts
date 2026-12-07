@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { API_BASE } from "@/lib/base-path";
 
-import { baoFetch, BaoError } from "@/lib/bao-client";
+import { baoFetch, BaoError, readApiJson } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
 import { type RoleTemplate } from "@/lib/role-defaults";
 
@@ -20,11 +20,7 @@ export function useRoleTemplates() {
         { headers: { "x-vault-namespace": namespace } },
       );
       if (res.status === 404) return [];
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { errors?: string[] };
-        throw new BaoError(res.status, body.errors ?? [`Request failed (${res.status})`]);
-      }
-      const data = (await res.json()) as { templates?: RoleTemplate[] };
+      const data = await readApiJson<{ templates?: RoleTemplate[] }>(res);
       return data.templates ?? [];
     },
   });
@@ -44,11 +40,7 @@ export function useSaveRoleTemplates() {
         },
         body: JSON.stringify({ namespace, templates }),
       });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { errors?: string[] };
-        throw new Error(data.errors?.[0] ?? `Request failed (${res.status})`);
-      }
-      return res.json();
+      return readApiJson(res);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["role-templates", namespace] }),
   });

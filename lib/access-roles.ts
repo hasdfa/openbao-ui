@@ -9,7 +9,7 @@ import {
   type AccessScope,
   type EnvTarget,
 } from "@/lib/access-policy";
-import { baoFetch, BaoError } from "@/lib/bao-client";
+import { baoFetch, BaoError, readApiJson } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
 
 // How a scoped role selects its environments — explicit multi-select of mounts,
@@ -54,12 +54,9 @@ async function fetchAccessRoles(namespace: string): Promise<AccessRole[]> {
   const res = await fetch(`${API_BASE}/access-roles`, {
     headers: { "x-vault-namespace": namespace },
   });
-  if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { errors?: string[] };
-    throw new Error(data.errors?.[0] ?? `Could not load access roles (${res.status})`);
-  }
-  const data = (await res.json()) as { roles?: AccessRole[] };
-  return data.roles ?? [];
+  const data = await readApiJson<{ roles: AccessRole[] }>(res);
+  if (!Array.isArray(data.roles)) throw new Error("Could not read the access role list");
+  return data.roles;
 }
 
 export function useAccessRoles() {
@@ -78,10 +75,7 @@ function useSaveAccessRoles() {
       headers: { "Content-Type": "application/json", "x-vault-namespace": namespace },
       body: JSON.stringify({ roles }),
     });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { errors?: string[] };
-      throw new Error(data.errors?.[0] ?? `Request failed (${res.status})`);
-    }
+    await readApiJson(res);
   };
 }
 

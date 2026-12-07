@@ -79,7 +79,9 @@ export default function AuditPage() {
         />
       </div>
 
-      {log.data && !log.data.available ? (
+      {log.isError ? (
+        <p role="alert" className="text-sm text-destructive">{errMsg(log.error)}</p>
+      ) : log.data && !log.data.available ? (
         <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
           No audit log file found. Configure a file audit device (see{" "}
           <span className="font-mono">docker/openbao.hcl</span>) to capture activity.

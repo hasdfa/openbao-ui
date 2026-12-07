@@ -7,7 +7,7 @@ vi.mock("@/lib/openbao", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/openbao")>(),
   openbao: { lookupSelf: mocks.lookup, capabilitiesSelf: mocks.capabilities },
 }));
-vi.mock("@/lib/ui-admin", () => ({ isOperator: mocks.operator }));
+vi.mock("@/lib/ui-admin", () => ({ requireOperator: mocks.operator }));
 vi.mock("@/lib/db", () => ({ getConfig: mocks.read, listLabels: mocks.read, setConfig: mocks.write, upsertLabel: mocks.write }));
 
 import { OpenBaoRequestError } from "@/lib/openbao";
@@ -16,6 +16,7 @@ import * as roles from "@/app/api/access-roles/route";
 import * as credentials from "@/app/api/project-credentials/route";
 import * as templates from "@/app/api/role-templates/route";
 import * as onboarding from "@/app/api/onboarding/route";
+import * as config from "@/app/api/ui-config/route";
 
 const routes = [labels, roles, credentials, templates, onboarding];
 const request = (namespace = "team", method = "GET") => new NextRequest("http://localhost/ui2/api/test", {
@@ -27,7 +28,7 @@ beforeEach(() => {
   mocks.token.mockResolvedValue("token");
   mocks.lookup.mockResolvedValue({ data: { namespace_path: "team/" } });
   mocks.capabilities.mockRejectedValue(new OpenBaoRequestError(403, ["denied"]));
-  mocks.operator.mockResolvedValue(false);
+  mocks.operator.mockImplementation(() => new Response(null, { status: 403 }));
 });
 
 describe("metadata route boundaries", () => {
@@ -63,5 +64,86 @@ describe("metadata route boundaries", () => {
   it("canonicalizes the authorized namespace in storage keys", async () => {
     expect((await onboarding.PUT(request("/team/", "PUT"))).status).toBe(200);
     expect(mocks.write).toHaveBeenCalledWith("onboarding::team", expect.objectContaining({ dismissed: true }));
+  });
+
+  it("rejects malformed entries before changing a stored collection", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    for (const [route, value] of [
+      [roles, { roles: [null] }],
+      [templates, { templates: [{ name: "missing-policy" }] }],
+      [credentials, { creds: [{ project: "api", mount: "approle", roles: [] }] }],
+      [onboarding, { steps: { connect: "yes" } }],
+      [labels, { scope: "project", ref: "api", label: 17 }],
+    ] as const) {
+      const req = new NextRequest(request("team", "PUT").url, {
+        method: "PUT", headers: { "x-vault-namespace": "team" }, body: JSON.stringify(value),
+      });
+      expect((await route.PUT(req)).status).toBe(400);
+    }
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("bounds a streamed metadata body without a declared length", async () => {
+    const req = new NextRequest(request().url, {
+      method: "PUT", headers: { "x-vault-namespace": "team" },
+      body: JSON.stringify({ steps: { ["s".repeat(32 * 1024)]: true } }),
+    });
+    expect((await onboarding.PUT(req)).status).toBe(413);
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("reports a storage outage as a JSON error on every metadata read", async () => {
+    mocks.read.mockImplementation(() => { throw new Error("storage offline"); });
+    for (const route of [...routes, config]) {
+      const response = await route.GET(request());
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ errors: [expect.any(String)] });
+    }
+  });
+
+  it("reads only supported branding fields from existing public config", async () => {
+    mocks.read.mockReturnValue({
+      branding: { title: "Team", privateNote: "private" }, hideTokenLogin: false,
+      loginMethodOrder: ["oidc"], defaultLoginMethod: { privateNote: "private" },
+    });
+    expect(await (await config.GET()).json()).toEqual({
+      config: { branding: { title: "Team" }, hideTokenLogin: false, loginMethodOrder: ["oidc"] },
+    });
+  });
+
+  it("stores only the project credential definition, including nested role records", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    const role = { env: "dev", role: "service-dev", policy: "service-read" };
+    const definition = {
+      project: "service", level: "viewer", mount: "approle", paths: ["config"],
+      env: { kind: "mounts", mounts: ["dev"] }, roles: [role], createdAt: 1,
+    };
+    const req = new NextRequest(request().url, {
+      method: "PUT", headers: { "x-vault-namespace": "team" },
+      body: JSON.stringify({ creds: [{ ...definition, secretId: "test", roles: [{ ...role, secretId: "test" }] }] }),
+    });
+    const response = await credentials.PUT(req);
+    expect(await response.json()).toEqual({ creds: [definition] });
+    expect(mocks.write).toHaveBeenCalledWith("project-credentials::team", [definition]);
+    mocks.read.mockReturnValue([{ ...definition, secretId: "test", roles: [{ ...role, roleId: "test" }] }]);
+    expect(await (await credentials.GET(request())).json()).toEqual({ creds: [definition] });
+    mocks.read.mockReturnValue([definition, null]);
+    expect((await credentials.GET(request())).status).toBe(503);
+  });
+
+  it("rejects read-only and unrecognized config keys before writing", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    for (const key of ["publicUrl", "oidcNeedsEmail", "other"]) {
+      const req = new NextRequest(request().url, { method: "PUT", body: JSON.stringify({ [key]: true }) });
+      expect((await config.PUT(req)).status).toBe(400);
+    }
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("accepts JSON encoded with a UTF-8 byte order mark", async () => {
+    const req = new NextRequest(request().url, {
+      method: "PUT", headers: { "x-vault-namespace": "team" }, body: '\uFEFF{"dismissed":true}',
+    });
+    expect((await onboarding.PUT(req)).status).toBe(200);
   });
 });
