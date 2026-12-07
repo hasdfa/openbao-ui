@@ -11,10 +11,14 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
+import { createPortal } from "react-dom";
 
+import { trapDialogTab } from "@/components/ui/dialog";
 import { useTheme } from "@/components/theme";
+import { BASE_PATH } from "@/lib/base-path";
 import { useMounts } from "@/lib/kv";
 import { secretsHref } from "@/lib/secrets-href";
+import { useUnsavedGuard } from "@/lib/unsaved";
 
 type Command = {
   id: string;
@@ -26,38 +30,50 @@ type Command = {
 
 export function CommandPalette() {
   const router = useRouter();
+  const guard = useUnsavedGuard();
   const { toggle } = useTheme();
   const { data: mounts } = useMounts();
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [active, setActive] = React.useState(0);
 
+  const origin = React.useRef<HTMLElement | null>(null);
+  const show = React.useCallback(() => {
+    origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setOpen(true);
+  }, []);
+
   // global ⌘K / Ctrl+K
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (!open && document.querySelector('[aria-modal="true"]:not(#app-navigation)')) return;
         e.preventDefault();
-        setOpen((o) => !o);
+        if (open) setOpen(false);
+        else show();
       }
       if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [open, show]);
 
   React.useEffect(() => {
     if (open) {
       setQuery("");
       setActive(0);
+      const trigger = origin.current;
+      return () => trigger?.focus();
     }
   }, [open]);
 
   const go = React.useCallback(
     (href: string) => () => {
-      router.push(href);
       setOpen(false);
+      if (window.location.pathname.replace(/\/$/, "") === (BASE_PATH + href).replace(/\/$/, "")) return;
+      guard(() => router.push(href));
     },
-    [router],
+    [guard, router],
   );
 
   const commands = React.useMemo<Command[]>(() => {
@@ -121,7 +137,7 @@ export function CommandPalette() {
   return (
     <>
       <button
-        onClick={() => setOpen(true)}
+        onClick={show}
         className="flex w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-sm text-muted-foreground shadow-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       >
         <Search className="size-4" />
@@ -129,7 +145,7 @@ export function CommandPalette() {
         <kbd className="rounded border bg-muted px-1.5 font-sans text-[10px] font-medium">⌘K</kbd>
       </button>
 
-      {open ? (
+      {open ? createPortal(
         <div
           className="fixed inset-0 z-50 flex items-start justify-center bg-foreground/40 p-4 pt-[15vh] backdrop-blur-sm duration-100 ease-out animate-in fade-in-0"
           onClick={() => setOpen(false)}
@@ -139,6 +155,7 @@ export function CommandPalette() {
             role="dialog"
             aria-modal="true"
             aria-label="Command palette"
+            onKeyDown={trapDialogTab}
             className="w-full max-w-xl overflow-hidden rounded-2xl border bg-card shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -188,7 +205,8 @@ export function CommandPalette() {
               )}
             </ul>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );

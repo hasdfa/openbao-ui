@@ -273,12 +273,13 @@ function CreateKeyDialog({
         }}
       >
         <div className="flex flex-col gap-2">
-          <Label>Name</Label>
-          <Input value={name} onChange={(e) => setName(e.target.value)} className="font-mono" autoFocus />
+          <Label htmlFor="transit-name">Name</Label>
+          <Input id="transit-name" value={name} onChange={(e) => setName(e.target.value)} className="font-mono" autoFocus />
         </div>
         <div className="flex flex-col gap-2">
-          <Label>Type</Label>
+          <Label htmlFor="transit-type">Type</Label>
           <select
+            id="transit-type"
             value={type}
             onChange={(e) => setType(e.target.value)}
             className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

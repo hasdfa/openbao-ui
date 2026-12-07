@@ -79,9 +79,9 @@ export function EnvScopePicker({
         kvMounts.length ? (
           <div className="flex flex-wrap gap-2">
             {kvMounts.map((m) => (
-              <label key={m} className={cn("flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-sm", selMounts.includes(m) ? "border-primary bg-accent" : "text-muted-foreground")}>
+              <label key={m} className={cn("flex max-w-full cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-sm", selMounts.includes(m) ? "border-primary bg-accent" : "text-muted-foreground")}>
                 <input type="checkbox" className="accent-[var(--color-primary)]" checked={selMounts.includes(m)} onChange={() => setSelMounts((s) => s.includes(m) ? s.filter((x) => x !== m) : [...s, m])} />
-                {envName(m)}
+                <span className="wrap-anywhere">{envName(m)}</span>
               </label>
             ))}
           </div>
@@ -89,11 +89,11 @@ export function EnvScopePicker({
           <p className="text-xs text-muted-foreground">No environments yet — create one on the Secrets page first.</p>
         )
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
-          <select value={folderMount} onChange={(e) => setFolderMount(e.target.value)} className={selectCls}>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <select aria-label="Environment mount" value={folderMount} onChange={(e) => setFolderMount(e.target.value)} className={selectCls}>
             {kvMounts.map((m) => (<option key={m} value={m}>{envName(m)}</option>))}
           </select>
-          <Input value={foldersText} onChange={(e) => setFoldersText(e.target.value)} className="font-mono" placeholder="dev, staging, prod" />
+          <Input aria-label="Environment folders" value={foldersText} onChange={(e) => setFoldersText(e.target.value)} className="font-mono" placeholder="dev, staging, prod" />
         </div>
       )}
     </div>

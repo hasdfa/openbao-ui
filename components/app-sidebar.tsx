@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BookOpen, ExternalLink, KeyRound, LayoutDashboard, Settings, Users } from "lucide-react";
+import { Activity, BookOpen, ExternalLink, KeyRound, LayoutDashboard, Settings, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -8,6 +8,7 @@ import { CommandPalette } from "@/components/command-palette";
 import { Logo } from "@/components/logo";
 import { NamespaceSwitcher } from "@/components/namespace-switcher";
 import { SessionBar } from "@/components/session-bar";
+import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme";
 import { useCan } from "@/lib/acl";
 import { useMounts } from "@/lib/kv";
@@ -17,9 +18,11 @@ import { cn } from "@/lib/utils";
 export function AppSidebar({
   displayName,
   onNavigate,
+  closeButton,
 }: {
   displayName: string;
-  onNavigate?: () => void;
+  onNavigate: () => void;
+  closeButton: React.Ref<HTMLButtonElement>;
 }) {
   const pathname = usePathname();
   const rel = pathname.replace(new RegExp(`^${BASE_PATH}`), "") || "/";
@@ -47,7 +50,19 @@ export function AppSidebar({
     <aside className="flex h-full w-60 shrink-0 flex-col border-r bg-sidebar">
       <div className="flex h-14 items-center justify-between gap-2 border-b px-4">
         <Logo variant="horizontal" className="h-6 w-auto" />
-        <ThemeToggle />
+        <div className="flex items-center">
+          <Button
+            ref={closeButton}
+            variant="ghost"
+            size="icon"
+            className="size-11 md:hidden"
+            aria-label="Close navigation"
+            onClick={onNavigate}
+          >
+            <X />
+          </Button>
+          <ThemeToggle />
+        </div>
       </div>
 
       <div className="space-y-2 border-b p-3">
@@ -62,7 +77,9 @@ export function AppSidebar({
             <Link
               key={href}
               href={href}
-              onClick={onNavigate}
+              onClick={(e) => {
+                if (!e.defaultPrevented) onNavigate();
+              }}
               className={cn(
                 "group/nav flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-150",
                 active

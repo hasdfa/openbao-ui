@@ -30,10 +30,10 @@ const errMsg = (e: unknown) =>
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <Label>{label}</Label>
+    <label className="flex min-w-0 flex-col gap-2">
+      <span className="text-sm font-medium leading-none">{label}</span>
       {children}
-    </div>
+    </label>
   );
 }
 
