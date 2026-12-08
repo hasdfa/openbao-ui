@@ -123,8 +123,40 @@ wait_for_openbao() {
   echo "[entrypoint] OpenBao is ready"
 }
 
+# --- audit log size cap -------------------------------------------------------
+#
+# A full disk makes the file audit device fail, and then OpenBao refuses every
+# request. Past AUDIT_LOG_MAX_MB the log moves to audit.log.1 (replacing the
+# older one) and SIGHUP makes OpenBao reopen a new file: at most two files stay.
+AUDIT_LOG="$DATA_DIR/audit.log"
+AUDIT_LOG_MAX_MB="${AUDIT_LOG_MAX_MB:-100}"
+
+cap_audit_log() {
+  max_bytes=$((AUDIT_LOG_MAX_MB * 1024 * 1024))
+  while kill -0 "$BAO_PID" 2>/dev/null; do
+    sleep "${AUDIT_LOG_CHECK_SECONDS:-60}"
+    size=$(stat -c %s "$AUDIT_LOG" 2>/dev/null) || continue
+    [ "$size" -ge "$max_bytes" ] || continue
+    # OpenBao keeps writing to the moved file until SIGHUP reopens the path.
+    mv -f "$AUDIT_LOG" "$AUDIT_LOG.1"
+    kill -HUP "$BAO_PID"
+    echo "[entrypoint] audit log reached $AUDIT_LOG_MAX_MB MB, moved it to audit.log.1"
+  done
+}
+
+case "$AUDIT_LOG_MAX_MB" in
+  '' | *[!0-9]* | 0)
+    echo "[entrypoint] AUDIT_LOG_MAX_MB must be a positive whole number of megabytes" >&2
+    exit 1
+    ;;
+esac
+
 start_openbao
 wait_for_openbao
+# Dev mode has no audit device. The loop starts after the seal key left the environment.
+if [ "${BAO_DEV:-0}" != "1" ]; then
+  cap_audit_log &
+fi
 
 echo "[entrypoint] starting Next.js on ${HOSTNAME:-0.0.0.0}:${PORT:-3000}"
 exec node server.js

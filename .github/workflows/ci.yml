@@ -103,6 +103,10 @@ jobs:
       - name: Auto-unseal with a static key
         run: docker/test-static-seal.sh openbao-ui:ci
 
+      # Past AUDIT_LOG_MAX_MB the audit log must rotate and OpenBao must keep auditing.
+      - name: Audit log size cap
+        run: docker/test-audit-cap.sh openbao-ui:ci
+
       - name: UI-only image against a separate OpenBao
         run: |
           docker build -f docker/Dockerfile.runtime --target ui -t openbao-ui:ci-ui ci-ctx

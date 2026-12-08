@@ -170,6 +170,16 @@ openssl rand -base64 32   # the value of BAO_SEAL_STATIC_KEY
 - The variable works with this image's own entrypoint only. With the Helm chart,
   put the seal block in the chart's config.
 
+#### Audit log size
+
+The image declares a `file` audit device at `/bao/file/audit.log`. If the disk
+fills up, the device fails and OpenBao refuses every request. The entrypoint
+checks the file every minute. Past `AUDIT_LOG_MAX_MB` (default `100`) it moves
+the file to `audit.log.1`, replacing the older copy, and sends `SIGHUP` so that
+OpenBao opens a new `audit.log`. At most two files stay, so plan for twice the
+limit on the data volume. Copy `audit.log.1` off the volume if you must keep
+older entries. The cap works with this image's own entrypoint only.
+
 #### With the OpenBao Helm chart
 
 The chart starts the server with `/usr/local/bin/docker-entrypoint.sh bao server
