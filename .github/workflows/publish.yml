@@ -292,6 +292,12 @@ jobs:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
         run: docker/test-static-seal.sh "$CANDIDATE_IMAGE"
 
+      - name: Test the audit log size cap
+        if: steps.meta.outputs.tags != ''
+        env:
+          CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
+        run: docker/test-audit-cap.sh "$CANDIDATE_IMAGE"
+
       - name: Build UI-only candidate image
         id: ui_candidate
         if: steps.meta.outputs.ui_tags != ''
