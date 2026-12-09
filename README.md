@@ -174,7 +174,9 @@ openssl rand -base64 32   # the value of BAO_SEAL_STATIC_KEY
 
 The image declares a `file` audit device at `/bao/file/audit.log`. If the disk
 fills up, the device fails and OpenBao refuses every request. The entrypoint
-checks the file every minute. Past `AUDIT_LOG_MAX_MB` (default `100`) it moves
+checks the file every minute. `AUDIT_LOG_MAX_MB` is a whole number of megabytes
+from 1 to 999999, without a leading zero. Other values stop the container at
+start. Past `AUDIT_LOG_MAX_MB` (default `100`) the entrypoint moves
 the file to `audit.log.1`, replacing the older copy, and sends `SIGHUP` so that
 OpenBao opens a new `audit.log`. At most two files stay, so plan for twice the
 limit on the data volume. Copy `audit.log.1` off the volume if you must keep

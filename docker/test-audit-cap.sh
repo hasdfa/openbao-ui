@@ -22,18 +22,21 @@ audit_files() { docker exec "$NAME" sh -c 'ls /bao/file | grep -c "^audit\.log"'
 size() { docker exec "$NAME" stat -c %s "/bao/file/$1"; }
 
 echo "--- invalid AUDIT_LOG_MAX_MB stops the container"
-run -e AUDIT_LOG_MAX_MB=ten
-for _ in $(seq 30); do [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = false ] && break; sleep 1; done
-[ "$(docker inspect -f '{{.State.ExitCode}}' "$NAME")" != 0 ] || fail "the container must exit on an invalid limit"
-echo "ok: the container refused the value"
+# 010 is octal in ash. 9999999 is above the 6-digit sanity bound.
+for bad in ten 010 9999999; do
+  run -e AUDIT_LOG_MAX_MB="$bad"
+  for _ in $(seq 30); do [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = false ] && break; sleep 1; done
+  [ "$(docker inspect -f '{{.State.ExitCode}}' "$NAME")" != 0 ] || fail "the container must exit on the limit $bad"
+  echo "ok: the container refused $bad"
+done
 
-echo "--- AUDIT_LOG_MAX_MB=1: the log rotates and auditing goes on"
-run -e AUDIT_LOG_MAX_MB=1 -e AUDIT_LOG_CHECK_SECONDS=1
+echo "--- AUDIT_LOG_MAX_MB=1 with the static seal: the log rotates and auditing goes on"
+run -e AUDIT_LOG_MAX_MB=1 -e AUDIT_LOG_CHECK_SECONDS=1 -e BAO_SEAL_STATIC_KEY="$(openssl rand -base64 32)"
 A="http://$(docker port "$NAME" 3000/tcp)/v1"
 for _ in $(seq 90); do curl -sf -o /dev/null "$A/sys/seal-status" && break; sleep 1; done
-init="$(curl -sf -X PUT -d '{"secret_shares":1,"secret_threshold":1}' "$A/sys/init")" || fail "init failed"
+# The static seal unseals itself, so there is no unseal call.
+init="$(curl -sf -X PUT -d '{"recovery_shares":1,"recovery_threshold":1}' "$A/sys/init")" || fail "init failed"
 H="X-Vault-Token: $(echo "$init" | json 'd["root_token"]')"
-curl -sf -o /dev/null -X PUT -d "{\"key\":\"$(echo "$init" | json 'd["keys_base64"][0]')\"}" "$A/sys/unseal"
 for _ in $(seq 30); do curl -sf -o /dev/null -H "$H" "$A/sys/leader" && break; sleep 1; done
 curl -sf -o /dev/null -H "$H" -X POST -d '{"type":"kv","options":{"version":"2"}}' "$A/sys/mounts/kv"
 sleep 1
@@ -65,7 +68,12 @@ for _ in $(seq 60); do
   sleep 1
 done
 docker exec "$NAME" grep -q "kv/data/after-rotation" /bao/file/audit.log.1 || fail "the second rotation did not happen"
+# Retry: the reopen can race with the file count.
+for _ in $(seq 5); do [ "$(audit_files)" = 2 ] && break; sleep 1; done
 [ "$(audit_files)" = 2 ] || fail "expected audit.log and audit.log.1 only"
 curl -sf -o /dev/null -H "$H" "$A/sys/leader" || fail "OpenBao stopped answering after the rotations"
+status="$(curl -sf "$A/sys/seal-status")" || fail "seal-status failed after the rotations"
+[ "$(echo "$status" | json 'd["sealed"]')" = False ] || fail "OpenBao is sealed after the rotations"
+[ "$(echo "$status" | json 'd["type"]')" = static ] || fail "the seal type is not static"
 echo "ok: the second rotation replaced audit.log.1, two files stay"
 echo "--- audit cap test passed"
