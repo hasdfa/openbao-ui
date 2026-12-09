@@ -13,8 +13,9 @@
  * Uses Node's built-in `node:sqlite` (no native dependency, no extra image
  * layers). Available unflagged on the Node 22 the runtime image ships.
  */
-import { mkdirSync, renameSync, rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 export type LabelScope = "workspace" | "environment" | "project";
@@ -277,6 +278,21 @@ export function __closeDb() {
   if (_db) {
     _db.close();
     _db = null;
+  }
+}
+
+/**
+ * Write one consistent copy of the store (WAL folded in) for a backup and return
+ * its bytes. VACUUM INTO refuses an existing file, so it writes into a fresh temp dir.
+ */
+export function exportDatabase(): Buffer {
+  const dir = mkdtempSync(join(tmpdir(), "ui-db-export-"));
+  try {
+    const file = join(dir, "ui.db");
+    db().prepare("VACUUM INTO ?").run(file);
+    return readFileSync(file);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
