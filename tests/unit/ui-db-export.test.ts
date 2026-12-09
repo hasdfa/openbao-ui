@@ -40,6 +40,7 @@ describe("ui.db export", () => {
     const res = await post({ "x-vault-token": "backup-token" });
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("content-type")).toBe("application/vnd.sqlite3");
     expect(mocks.lookup).toHaveBeenCalledWith("backup-token");
     const file = join(dir, "copy.db");
     writeFileSync(file, Buffer.from(await res.arrayBuffer()));
@@ -66,13 +67,38 @@ describe("ui.db export", () => {
     expect((await post()).status).toBe(401);
   });
 
-  it("refuses tokens without snapshot read, child-namespace tokens and invalid tokens", async () => {
+  it("refuses tokens without snapshot read and child-namespace tokens with 403", async () => {
     mocks.capabilities.mockResolvedValueOnce({ data: { "sys/storage/raft/snapshot": ["deny"] } });
     expect((await post({ "x-vault-token": "t" })).status).toBe(403);
     mocks.lookup.mockResolvedValueOnce({ data: { namespace_path: "team/" } });
     expect((await post({ "x-vault-token": "t" })).status).toBe(403);
-    mocks.lookup.mockRejectedValueOnce(new OpenBaoRequestError(403, ["permission denied"]));
-    expect((await post({ "x-vault-token": "t" })).status).toBe(403);
+  });
+
+  it.each([401, 403])("answers 401 when lookup-self fails with %i (invalid token)", async (status) => {
+    mocks.lookup.mockRejectedValueOnce(new OpenBaoRequestError(status, ["permission denied"]));
+    expect((await post({ "x-vault-token": "t" })).status).toBe(401);
+    expect(mocks.capabilities).not.toHaveBeenCalled();
+  });
+
+  it.each(["root", "sudo"])("allows the %s capability", async (cap) => {
+    mocks.capabilities.mockResolvedValueOnce({ data: { "sys/storage/raft/snapshot": [cap] } });
+    expect((await post({ "x-vault-token": "t" })).status).toBe(200);
+  });
+
+  it("accepts the single-path capabilities shape", async () => {
+    mocks.capabilities.mockResolvedValueOnce({ data: { capabilities: ["read"] } });
+    expect((await post({ "x-vault-token": "t" })).status).toBe(200);
+  });
+
+  it("falls back to the cookie for a blank token header and refuses it cross-site", async () => {
+    mocks.token.mockResolvedValue("session-token");
+    const res = await post({ "x-vault-token": "   ", "sec-fetch-site": "cross-site" });
+    expect(res.status).toBe(403);
+    expect(mocks.lookup).not.toHaveBeenCalled();
+  });
+
+  it("allows a header token on a cross-site request", async () => {
+    expect((await post({ "x-vault-token": "t", "sec-fetch-site": "cross-site" })).status).toBe(200);
   });
 
   it("reports an unreachable OpenBao as 502", async () => {

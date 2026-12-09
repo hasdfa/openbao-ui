@@ -20,9 +20,11 @@ export async function POST(req: Request) {
   const token = header || (await getToken());
   if (!token) return deny(401, "not authenticated");
 
+  let tokenIsValid = false;
   try {
     // ui.db holds metadata for every namespace, so only root-namespace tokens qualify.
     const self = await openbao.lookupSelf(token);
+    tokenIsValid = true;
     if (self.data.namespace_path) return deny(403, "forbidden: requires a root-namespace token");
     const caps = await openbao.capabilitiesSelf(token, [SNAPSHOT_PATH]);
     const granted = (caps.data?.[SNAPSHOT_PATH] as string[] | undefined) ?? caps.data?.capabilities ?? [];
@@ -30,6 +32,10 @@ export async function POST(req: Request) {
       return deny(403, `forbidden: requires read on ${SNAPSHOT_PATH}`);
     }
   } catch (error) {
+    // A failed lookup-self means the token itself is bad, not that a grant is missing.
+    if (!tokenIsValid && error instanceof OpenBaoRequestError && [401, 403].includes(error.status)) {
+      return deny(401, "invalid token");
+    }
     if (error instanceof OpenBaoRequestError && [400, 401, 403, 404].includes(error.status)) {
       return deny(403, "forbidden");
     }
