@@ -132,24 +132,30 @@ AUDIT_LOG="$DATA_DIR/audit.log"
 AUDIT_LOG_MAX_MB="${AUDIT_LOG_MAX_MB:-100}"
 
 cap_audit_log() {
-  max_bytes=$((AUDIT_LOG_MAX_MB * 1024 * 1024))
   while kill -0 "$BAO_PID" 2>/dev/null; do
     sleep "${AUDIT_LOG_CHECK_SECONDS:-60}"
     size=$(stat -c %s "$AUDIT_LOG" 2>/dev/null) || continue
     [ "$size" -ge "$max_bytes" ] || continue
     # OpenBao keeps writing to the moved file until SIGHUP reopens the path.
-    mv -f "$AUDIT_LOG" "$AUDIT_LOG.1"
+    # A failed mv must not end the loop under set -e, and must not send SIGHUP.
+    if ! mv -f "$AUDIT_LOG" "$AUDIT_LOG.1"; then
+      echo "[entrypoint] audit log rotation failed" >&2
+      continue
+    fi
     kill -HUP "$BAO_PID"
     echo "[entrypoint] audit log reached $AUDIT_LOG_MAX_MB MB, moved it to audit.log.1"
   done
 }
 
 case "$AUDIT_LOG_MAX_MB" in
-  '' | *[!0-9]* | 0)
-    echo "[entrypoint] AUDIT_LOG_MAX_MB must be a positive whole number of megabytes" >&2
+  # A leading zero reads as octal or fails in ash, and 7 digits can overflow.
+  '' | *[!0-9]* | 0* | ???????*)
+    echo "[entrypoint] AUDIT_LOG_MAX_MB must be a whole number of megabytes from 1 to 999999, without a leading zero" >&2
     exit 1
     ;;
 esac
+# Computed in the parent shell so an arithmetic error stops the container at start.
+max_bytes=$((AUDIT_LOG_MAX_MB * 1024 * 1024))
 
 start_openbao
 wait_for_openbao
