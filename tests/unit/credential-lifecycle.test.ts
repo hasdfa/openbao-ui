@@ -86,6 +86,20 @@ describe("SecretID rotation", () => {
     await expect(rotate({ mount: "approle", role: "api" })).resolves.toBe("sid");
     const destroyed = fetchBao.mock.calls.filter(([request]) => request.path.endsWith("/secret-id-accessor/destroy"));
     expect(destroyed.map(([request]) => (request.body as { secret_id_accessor: string }).secret_id_accessor)).toEqual(["old-1", "old-2"]);
+    expect(kinds()).toEqual(["LIST", "POST", "POST", "POST"]);
+  });
+
+  it("rethrows a non-404 LIST error without creating a SecretID", async () => {
+    fetchBao.mockRejectedValueOnce(new BaoError(403, ["denied"]));
+    await expect(rotate({ mount: "approle", role: "api" })).rejects.toThrow("denied");
+    expect(kinds()).toEqual(["LIST"]);
+  });
+
+  it("rejects when destroying an old accessor fails", async () => {
+    fetchBao.mockResolvedValueOnce({ data: { keys: ["old-1"] } })
+      .mockResolvedValueOnce({ data: { secret_id: "sid", secret_id_accessor: "new" } })
+      .mockRejectedValueOnce(new BaoError(503, ["sealed"]));
+    await expect(rotate({ mount: "approle", role: "api" })).rejects.toThrow("sealed");
   });
 
   it("fails closed on a malformed accessor list", async () => {
