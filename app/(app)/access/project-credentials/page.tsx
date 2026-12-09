@@ -108,16 +108,17 @@ function RotateDialog({ cred, onClose }: { cred: ProjectCredential; onClose: () 
     if (ran.current) return;
     ran.current = true;
     (async () => {
+      const out: { env: string; role: string; secretId: string }[] = [];
       try {
-        const out: { env: string; role: string; secretId: string }[] = [];
         for (const r of cred.roles) {
           const sid = await rotate.mutateAsync({ mount: cred.mount, role: r.role });
           out.push({ env: r.env, role: r.role, secretId: sid });
         }
-        setResults(out);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Failed to rotate");
       }
+      // Show the SecretIDs issued so far even on error: the old ones are already destroyed.
+      setResults(out);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -129,12 +130,16 @@ function RotateDialog({ cred, onClose }: { cred: ProjectCredential; onClose: () 
         description="A fresh secret_id per environment, shown once. The old secret_id stops working immediately."
         onClose={onClose}
       />
-      {error ? (
-        <p className="text-sm text-destructive">{error}</p>
-      ) : !results ? (
+      {!results ? (
         <p className="text-sm text-muted-foreground">Rotating…</p>
       ) : (
         <div className="flex flex-col gap-3">
+          {error ? (
+            <p className="text-sm text-destructive">
+              {error}
+              {results.length ? " Copy the secret_ids below now. Rotating again replaces every role's secret_id, including these." : ""}
+            </p>
+          ) : null}
           {results.map((r) => (
             <div key={r.role} className="rounded-md border p-3">
               <div className="mb-1 text-sm font-medium">

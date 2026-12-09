@@ -1,12 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const hooks = vi.hoisted(() => ({ mutationFn: null as null | ((vars: unknown) => Promise<unknown>) }));
+vi.mock("@tanstack/react-query", () => ({
+  useMutation: (options: { mutationFn: (vars: unknown) => Promise<unknown> }) => {
+    hooks.mutationFn = options.mutationFn;
+    return {};
+  },
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useQuery: vi.fn(),
+}));
+vi.mock("@/lib/namespace", () => ({ useNamespace: () => ({ namespace: "team" }) }));
+
 vi.mock("@/lib/bao-client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/bao-client")>(),
   baoFetch: vi.fn(),
 }));
 
 import { baoFetch, BaoError } from "@/lib/bao-client";
-import { deleteCredentialResources, assertCredentialNamesAvailable, type ProjectCredential } from "@/lib/project-credentials";
+import { deleteCredentialResources, assertCredentialNamesAvailable, useRotateSecretId, type ProjectCredential } from "@/lib/project-credentials";
 
 const fetchBao = vi.mocked(baoFetch);
 const cred: ProjectCredential = {
@@ -57,5 +68,57 @@ describe("credential resource ownership", () => {
   it("allows names only when both resources are absent", async () => {
     fetchBao.mockRejectedValue(new BaoError(404, ["missing"]));
     await expect(assertCredentialNamesAvailable(names, "approle", "team")).resolves.toBeUndefined();
+  });
+});
+
+describe("SecretID rotation", () => {
+  const rotate = (vars: { mount: string; role: string }) => {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    useRotateSecretId();
+    return hooks.mutationFn!(vars) as Promise<string>;
+  };
+  const kinds = () => fetchBao.mock.calls.map(([request]) => request.method ?? (request.list ? "LIST" : "GET"));
+
+  it("destroys every accessor that existed before the new SecretID", async () => {
+    fetchBao.mockResolvedValueOnce({ data: { keys: ["old-1", "old-2"] } })
+      .mockResolvedValueOnce({ data: { secret_id: "sid", secret_id_accessor: "new" } })
+      .mockResolvedValue(null);
+    await expect(rotate({ mount: "approle", role: "api" })).resolves.toBe("sid");
+    const destroyed = fetchBao.mock.calls.filter(([request]) => request.path.endsWith("/secret-id-accessor/destroy"));
+    expect(destroyed.map(([request]) => (request.body as { secret_id_accessor: string }).secret_id_accessor)).toEqual(["old-1", "old-2"]);
+    expect(kinds()).toEqual(["LIST", "POST", "POST", "POST"]);
+  });
+
+  it("rethrows a non-404 LIST error without creating a SecretID", async () => {
+    fetchBao.mockRejectedValueOnce(new BaoError(403, ["denied"]));
+    await expect(rotate({ mount: "approle", role: "api" })).rejects.toThrow("denied");
+    expect(kinds()).toEqual(["LIST"]);
+  });
+
+  it("rejects when destroying an old accessor fails", async () => {
+    fetchBao.mockResolvedValueOnce({ data: { keys: ["old-1"] } })
+      .mockResolvedValueOnce({ data: { secret_id: "sid", secret_id_accessor: "new" } })
+      .mockRejectedValueOnce(new BaoError(503, ["sealed"]));
+    await expect(rotate({ mount: "approle", role: "api" })).rejects.toThrow("sealed");
+  });
+
+  it("fails closed on a malformed accessor list", async () => {
+    fetchBao.mockResolvedValueOnce({ data: { secret_id_accessors: ["old"] } });
+    await expect(rotate({ mount: "approle", role: "api" })).rejects.toThrow(/invalid SecretID accessor list/);
+    expect(fetchBao).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks the role after an empty LIST response before creating", async () => {
+    fetchBao.mockRejectedValueOnce(new BaoError(404, ["empty list"]))
+      .mockResolvedValueOnce({ data: {} })
+      .mockResolvedValueOnce({ data: { secret_id: "sid", secret_id_accessor: "new" } });
+    await expect(rotate({ mount: "approle", role: "api" })).resolves.toBe("sid");
+    expect(kinds()).toEqual(["LIST", "GET", "POST"]);
+  });
+
+  it("does not create a SecretID when the role is missing", async () => {
+    fetchBao.mockRejectedValueOnce(new BaoError(404, ["empty list"])).mockRejectedValueOnce(new BaoError(404, ["role missing"]));
+    await expect(rotate({ mount: "approle", role: "api" })).rejects.toThrow("role missing");
+    expect(fetchBao).toHaveBeenCalledTimes(2);
   });
 });
