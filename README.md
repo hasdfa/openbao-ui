@@ -180,6 +180,18 @@ OpenBao opens a new `audit.log`. At most two files stay, so plan for twice the
 limit on the data volume. Copy `audit.log.1` off the volume if you must keep
 older entries. The cap works with this image's own entrypoint only.
 
+#### Back up the UI database
+
+The UI keeps labels, roles and settings in `ui.db`, outside OpenBao's storage, so
+a Raft snapshot does not include it. `POST /ui2/api/ui-db/export` returns a
+consistent copy of the file. It accepts a token in `X-Vault-Token` or the
+session cookie. The token must belong to the root namespace and have `read` on
+`sys/storage/raft/snapshot`, the same grant that a snapshot backup job needs.
+
+```bash
+curl -sf -X POST -H "X-Vault-Token: $BAO_TOKEN" -o ui.db https://<host>/ui2/api/ui-db/export
+```
+
 #### With the OpenBao Helm chart
 
 The chart starts the server with `/usr/local/bin/docker-entrypoint.sh bao server
