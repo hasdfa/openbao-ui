@@ -231,17 +231,28 @@ export function useRotateSecretId() {
   return useMutation({
     mutationFn: async (vars: { mount: string; role: string }): Promise<string> => {
       const path = `auth/${stripSlash(vars.mount)}/role/${vars.role}`;
+      // List the old accessors first. OpenBao returns them in `data.keys`, and a role with none gives 404.
+      let oldAccessors: string[] = [];
+      try {
+        const listed = await baoFetch<{ data?: { keys?: unknown } }>({ path: `${path}/secret-id`, namespace, list: true });
+        const keys = listed?.data?.keys;
+        if (!Array.isArray(keys) || !keys.every((key): key is string => typeof key === "string" && key.length > 0)) {
+          throw new Error("OpenBao returned an invalid SecretID accessor list");
+        }
+        oldAccessors = keys;
+      } catch (err) {
+        if (!(err instanceof BaoError && err.status === 404)) throw err;
+        // An empty list is also a 404, so make sure the role exists before creating a SecretID.
+        await baoFetch({ path, namespace });
+      }
       const res = await baoFetch<{ data: { secret_id: string; secret_id_accessor: string } }>({
         path: `${path}/secret-id`,
         method: "POST",
         namespace,
         body: {},
       });
-      const listed = await baoFetch<{ data: { secret_id_accessors?: string[] } }>({ path: `${path}/secret-id`, namespace, list: true });
-      for (const accessor of listed.data?.secret_id_accessors ?? []) {
-        if (accessor !== res.data.secret_id_accessor) {
-          await baoFetch({ path: `${path}/secret-id-accessor/destroy`, method: "POST", namespace, body: { secret_id_accessor: accessor } });
-        }
+      for (const accessor of oldAccessors) {
+        await baoFetch({ path: `${path}/secret-id-accessor/destroy`, method: "POST", namespace, body: { secret_id_accessor: accessor } });
       }
       return res.data.secret_id;
     },
