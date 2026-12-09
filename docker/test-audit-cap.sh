@@ -22,7 +22,7 @@ audit_files() { docker exec "$NAME" sh -c 'ls /bao/file | grep -c "^audit\.log"'
 size() { docker exec "$NAME" stat -c %s "/bao/file/$1"; }
 
 echo "--- invalid AUDIT_LOG_MAX_MB stops the container"
-# 010 is octal in ash, 9999999 overflows the byte limit.
+# 010 is octal in ash. 9999999 is above the 6-digit sanity bound.
 for bad in ten 010 9999999; do
   run -e AUDIT_LOG_MAX_MB="$bad"
   for _ in $(seq 30); do [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = false ] && break; sleep 1; done

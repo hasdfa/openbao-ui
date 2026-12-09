@@ -148,7 +148,7 @@ cap_audit_log() {
 }
 
 case "$AUDIT_LOG_MAX_MB" in
-  # A leading zero reads as octal or fails in ash, and 7 digits can overflow.
+  # A leading zero reads as octal or fails in ash. The 6-digit limit is a sanity bound.
   '' | *[!0-9]* | 0* | ???????*)
     echo "[entrypoint] AUDIT_LOG_MAX_MB must be a whole number of megabytes from 1 to 999999, without a leading zero" >&2
     exit 1
