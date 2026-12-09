@@ -137,7 +137,7 @@ function RotateDialog({ cred, onClose }: { cred: ProjectCredential; onClose: () 
           {error ? (
             <p className="text-sm text-destructive">
               {error}
-              {results.length ? " Copy the secret_ids below now. Roles not listed have no new secret_id." : ""}
+              {results.length ? " Copy the secret_ids below now. Rotating again replaces every role's secret_id, including these." : ""}
             </p>
           ) : null}
           {results.map((r) => (
