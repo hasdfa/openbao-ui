@@ -8,6 +8,12 @@
 //   "shared/stripe/config" -> <mount>/data/shared/stripe/config  (one secret)
 //   "*"                    -> <mount>/data/*                (the whole environment)
 //
+// Each environment also gets a `list` on its metadata root (<mount>/metadata,
+// or <mount>/metadata/<envPath> for the single-mount layout) with a response
+// filter: that root list is how the UI discovers projects, and the filter
+// (OpenBao ≥ 2.4.0) keeps entries the token cannot read or list out of the
+// response — a scoped role sees only the projects it was granted.
+//
 // Supports both physical layouts:
 //   - mount per environment:        { mount: "prod" }                    -> prod/data/<p>
 //   - single mount with env folders:{ mount: "secret", envPath: "prod" } -> secret/data/prod/<p>
@@ -53,6 +59,14 @@ const META_CAPS: Record<AccessLevel, string[]> = {
 const capsList = (c: string[]) => c.map((x) => `"${x}"`).join(", ");
 
 /**
+ * Filter for LIST responses: each returned key is templated into a path
+ * (`<list path><key>`) and checked against the ACL, so only entries the token
+ * can actually read (leaves) or list (folders) are returned. Documented at
+ * openbao.org/docs/concepts/policies — "Filtering list or scan results".
+ */
+const LIST_RESPONSE_FILTER = "{{ .path }}{{ .key }}";
+
+/**
  * Build an ACL policy (HCL) granting `level` on the chosen `paths` within each
  * environment. Paths are de-duplicated and stably ordered. Empty `paths` grants
  * the whole environment.
@@ -63,10 +77,13 @@ export function buildAccessPolicy(scope: AccessScope): string {
 
   const blocks: string[] = [];
   const seen = new Set<string>();
-  const add = (path: string, caps: string[]) => {
+  const add = (path: string, caps: string[], filter?: string) => {
     if (seen.has(path)) return;
     seen.add(path);
-    blocks.push(`path "${path}" {\n  capabilities = [${capsList(caps)}]\n}`);
+    const body = filter
+      ? `  capabilities = [${capsList(caps)}]\n  list_scan_response_keys_filter_path = "${filter}"`
+      : `  capabilities = [${capsList(caps)}]`;
+    blocks.push(`path "${path}" {\n${body}\n}`);
   };
 
   for (const env of scope.envs) {
@@ -78,6 +95,10 @@ export function buildAccessPolicy(scope: AccessScope): string {
       add(`${dataPrefix}/${p}`, DATA_CAPS[scope.level]);
       add(`${metaPrefix}/${p}`, META_CAPS[scope.level]);
     }
+    // Listing projects happens on the metadata root, which the per-path
+    // grants above don't cover. The response filter keeps other projects'
+    // names out of the list.
+    add(metaPrefix, ["list"], LIST_RESPONSE_FILTER);
   }
 
   const where = scope.envs
