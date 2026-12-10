@@ -16,7 +16,7 @@ const ldapMember = {
 const oidcMember = {
   id: "e2",
   name: "entity_9f2c11ab",
-  aliases: [{ name: "Jane.Doe@dkfz.de", mount_path: "oidc/" }],
+  aliases: [{ name: "Jane.Doe@acme.com", mount_path: "oidc/" }],
 };
 const manualMember = { id: "e3", name: "deploy-bot", aliases: [] };
 const noAliasField = { id: "e4", name: "backup-operator" };
@@ -26,9 +26,9 @@ describe("memberAliasNames", () => {
     expect(
       memberAliasNames([
         { name: "jdoe", mount_path: "ldap/" },
-        { name: "jdoe@dkfz.de", mount_path: "oidc/" },
+        { name: "jdoe@acme.com", mount_path: "oidc/" },
       ]),
-    ).toEqual(["jdoe", "jdoe@dkfz.de"]);
+    ).toEqual(["jdoe", "jdoe@acme.com"]);
   });
 
   it("drops empty names and dedupes", () => {
@@ -50,7 +50,7 @@ describe("memberAliasNames", () => {
 describe("memberDisplayName", () => {
   it("prefers the first login alias", () => {
     expect(memberDisplayName(ldapMember)).toBe("jdoe");
-    expect(memberDisplayName(oidcMember)).toBe("Jane.Doe@dkfz.de");
+    expect(memberDisplayName(oidcMember)).toBe("Jane.Doe@acme.com");
   });
 
   it("falls back to the generated entity name", () => {
@@ -78,15 +78,15 @@ describe("memberMatches", () => {
   it("matches an alias name case-insensitively", () => {
     expect(memberMatches(ldapMember, "jdoe")).toBe(true);
     expect(memberMatches(ldapMember, "JDOE")).toBe(true);
-    expect(memberMatches(oidcMember, "jane.doe@dkfz.de")).toBe(true);
-    expect(memberMatches(oidcMember, "DOE@DKFZ")).toBe(true);
+    expect(memberMatches(oidcMember, "jane.doe@acme.com")).toBe(true);
+    expect(memberMatches(oidcMember, "DOE@ACME")).toBe(true);
   });
 
   it("matches any of several aliases", () => {
     const member = {
       id: "e5",
       name: "entity_00000000",
-      aliases: [{ name: "jdoe", mount_path: "ldap/" }, { name: "jane@dkfz.de", mount_path: "oidc/" }],
+      aliases: [{ name: "jdoe", mount_path: "ldap/" }, { name: "jane@acme.com", mount_path: "oidc/" }],
     };
     expect(memberMatches(member, "jane@")).toBe(true);
     expect(memberMatches(member, "jdo")).toBe(true);
