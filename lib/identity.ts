@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { baoFetch, BaoError } from "@/lib/bao-client";
+import { memberDisplayName, type MemberAlias } from "@/lib/members";
 import { useNamespace } from "@/lib/namespace";
 
 export type IdentityRef = { id: string; name: string };
@@ -62,6 +63,53 @@ export function useEntity(id: string | null) {
   });
 }
 
+/** Entity ref enriched with login aliases, for the Team member list. */
+export type MemberRef = IdentityRef & { aliases: MemberAlias[] };
+
+/**
+ * Entities with their login aliases (one detail read per entity, like
+ * useGroupsDetailed). The Team list shows and searches the alias names — for
+ * LDAP/OIDC logins the plain list only sees the generated entity name.
+ */
+export function useEntitiesDetailed() {
+  const { namespace } = useNamespace();
+  return useQuery({
+    queryKey: ["entities-detailed", namespace],
+    queryFn: async (): Promise<MemberRef[]> => {
+      let ids: string[] = [];
+      try {
+        const res = await baoFetch<ListWithInfo>({
+          path: "identity/entity/id",
+          namespace,
+          list: true,
+        });
+        ids = res.data?.keys ?? [];
+      } catch (err) {
+        if (err instanceof BaoError && err.status === 404) return [];
+        throw err;
+      }
+      const entities = await Promise.all(
+        ids.slice(0, 200).map(async (id) => {
+          try {
+            const r = await baoFetch<{ data: Entity }>({
+              path: `identity/entity/id/${id}`,
+              namespace,
+            });
+            return r.data;
+          } catch (err) {
+            if (err instanceof BaoError && err.status === 404) return null;
+            throw err;
+          }
+        }),
+      );
+      return entities
+        .filter((e): e is Entity => !!e)
+        .map((e) => ({ id: e.id, name: e.name, aliases: e.aliases ?? [] }))
+        .sort((a, b) => memberDisplayName(a).localeCompare(memberDisplayName(b)));
+    },
+  });
+}
+
 export function useCreateEntity() {
   const qc = useQueryClient();
   const { namespace } = useNamespace();
@@ -74,7 +122,10 @@ export function useCreateEntity() {
         namespace,
         body: { name: vars.name, policies: vars.policies ?? [] },
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["entities", namespace] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["entities", namespace] });
+      qc.invalidateQueries({ queryKey: ["entities-detailed", namespace] });
+    },
   });
 }
 
@@ -85,7 +136,10 @@ export function useDeleteEntity() {
     meta: { success: "Entity deleted" },
     mutationFn: async (id: string) =>
       baoFetch({ path: `identity/entity/id/${id}`, method: "DELETE", namespace }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["entities", namespace] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["entities", namespace] });
+      qc.invalidateQueries({ queryKey: ["entities-detailed", namespace] });
+    },
   });
 }
 
