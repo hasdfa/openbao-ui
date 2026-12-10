@@ -21,13 +21,14 @@ import {
   type EnvSelector,
 } from "@/lib/access-roles";
 import {
-  useEntities,
+  useEntitiesDetailed,
   useEntity,
   useGroupsDetailed,
   useSetGroupMembers,
   type Group,
 } from "@/lib/identity";
 import { displayTeamRole, isSsoGroup } from "@/lib/oidc-domains";
+import { memberDisplayName, memberMatches } from "@/lib/members";
 import { useApplyRoleTemplate, useRoleTemplates } from "@/lib/roles";
 
 function envSummary(env: EnvSelector): string {
@@ -36,7 +37,7 @@ function envSummary(env: EnvSelector): string {
 }
 
 export default function TeamPage() {
-  const entities = useEntities();
+  const entities = useEntitiesDetailed();
   const groupsQ = useGroupsDetailed();
   const templates = useRoleTemplates();
   const apply = useApplyRoleTemplate();
@@ -56,9 +57,7 @@ export default function TeamPage() {
     (templates.data ?? []).map((t) => [t.name, t.color]),
   );
 
-  const members = (entities.data ?? []).filter((m) =>
-    m.name.toLowerCase().includes(q.trim().toLowerCase()),
-  );
+  const members = (entities.data ?? []).filter((m) => memberMatches(m, q));
 
   return (
     <div className="max-w-5xl px-4 py-6 md:px-8">
@@ -216,19 +215,29 @@ export default function TeamPage() {
                 className="mb-2"
               />
               <ul>
-                {members.map((m) => (
-                  <li key={m.id}>
-                    <button
-                      onClick={() => setSelected(m.id)}
-                      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent ${
-                        selected === m.id ? "bg-accent font-medium" : ""
-                      }`}
-                    >
-                      <User className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="truncate">{m.name}</span>
-                    </button>
-                  </li>
-                ))}
+                {members.map((m) => {
+                  const label = memberDisplayName(m);
+                  return (
+                    <li key={m.id}>
+                      <button
+                        onClick={() => setSelected(m.id)}
+                        className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent ${
+                          selected === m.id ? "bg-accent font-medium" : ""
+                        }`}
+                      >
+                        <User className="size-4 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0">
+                          <span className="block truncate">{label}</span>
+                          {label !== m.name ? (
+                            <span className="block truncate font-mono text-xs text-muted-foreground">
+                              {m.name}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
                 {members.length === 0 ? (
                   <li className="px-2 py-4 text-sm text-muted-foreground">No matches.</li>
                 ) : null}
