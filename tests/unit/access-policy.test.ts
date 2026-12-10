@@ -73,4 +73,33 @@ describe("buildAccessPolicy", () => {
     expect(hcl.match(/path "prod\/data\/payments\/\*"/g)?.length).toBe(1);
     expect(hcl).not.toContain("//");
   });
+
+  it("grants a filtered list on each environment's metadata root", () => {
+    const hcl = buildAccessPolicy({
+      envs: [{ mount: "prod" }, { mount: "dev" }],
+      level: "viewer",
+      paths: ["payments/*"],
+    });
+    const block = (mount: string) =>
+      `path "${mount}/metadata" {\n  capabilities = ["list"]\n  list_scan_response_keys_filter_path = "{{ .path }}{{ .key }}"\n}`;
+    expect(hcl).toContain(block("prod"));
+    expect(hcl).toContain(block("dev"));
+    // one root-list grant per environment, even with repeated paths
+    expect(hcl.match(/list_scan_response_keys_filter_path/g)?.length).toBe(2);
+  });
+
+  it("places the filtered root list at the env folder in single-mount layouts", () => {
+    const hcl = buildAccessPolicy({
+      envs: [{ mount: "secret", envPath: "prod" }],
+      level: "viewer",
+      paths: ["payments/*"],
+    });
+    expect(hcl).toContain('path "secret/metadata/prod" {');
+    expect(hcl).toContain('list_scan_response_keys_filter_path = "{{ .path }}{{ .key }}"');
+  });
+
+  it("grants the filtered root list even for the whole environment", () => {
+    const hcl = buildAccessPolicy({ envs: [{ mount: "prod" }], level: "editor" });
+    expect(hcl).toContain('path "prod/metadata" {');
+  });
 });
