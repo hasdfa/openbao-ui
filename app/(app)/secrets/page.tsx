@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Database, GitCompare, Lock, Network, Package, Plus, ScrollText, Settings, Terminal, Users } from "lucide-react";
+import { GitCompare, Network, Package, Plus } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
@@ -12,7 +12,9 @@ import { NewProjectDialog } from "@/components/new-project-dialog";
 import { NewEnvironmentDialog } from "@/components/new-environment-dialog";
 import { PageHeader } from "@/components/page-header";
 import { ProjectsMatrix } from "@/components/secrets/projects-matrix";
+import { SUPPORTED, destinationFor, engineMeta, isKv } from "@/components/secrets/engines";
 import { EnvironmentRail } from "@/components/secrets/environment-rail";
+import { RawEngines } from "@/components/secrets/raw-engines";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -23,40 +25,13 @@ import { credWarning, useProjectCredentials } from "@/lib/project-credentials";
 import { useProjects, useDeleteProject, type ProjectInfo } from "@/lib/projects";
 import { useDisableSecretEngine, useMounts } from "@/lib/kv";
 import { labelKey, useClearLabel, useLabels } from "@/lib/labels";
-import { secretsHref } from "@/lib/secrets-href";
-
-const SUPPORTED = new Set([
-  "kv", "generic", "transit", "pki", "ssh", "database", "cubbyhole", "identity", "system",
-]);
-
-function destinationFor(type: string, name: string) {
-  if (type === "identity") return "/access/identity";
-  if (type === "system") return "/operations";
-  return secretsHref(name);
-}
-
-function engineMeta(type: string) {
-  switch (type) {
-    case "transit":
-      return { icon: Lock, blurb: "Encryption as a service" };
-    case "pki":
-      return { icon: ScrollText, blurb: "Certificate authority" };
-    case "ssh":
-      return { icon: Terminal, blurb: "SSH certificates" };
-    case "database":
-      return { icon: Database, blurb: "Dynamic database credentials" };
-    case "cubbyhole":
-      return { icon: Box, blurb: "Per-token private storage" };
-    case "identity":
-      return { icon: Users, blurb: "Entities & groups → Access" };
-    case "system":
-      return { icon: Settings, blurb: "System backend → Operations" };
-    default:
-      return { icon: Database, blurb: "—" };
-  }
-}
+import { useTransport } from "@/lib/transport-context";
 
 export default function SecretsPage() {
+  return useTransport().raw ? <RawEngines /> : <ManagedSecrets />;
+}
+
+function ManagedSecrets() {
   const { data: mounts, isLoading, isError } = useMounts();
   const { data: labels } = useLabels();
   const { projects, isLoading: projectsLoading, kvMounts } = useProjects();
@@ -82,7 +57,7 @@ export default function SecretsPage() {
   const envColor = (m: string) => labels?.[labelKey("environment", `${m}/`)]?.color ?? null;
 
   const kvEnvs = Object.entries(mounts ?? {})
-    .filter(([, info]) => info.type === "kv" || info.type === "generic")
+    .filter(([, info]) => isKv(info.type))
     .map(([path, info]) => {
       const mount = path.replace(/\/$/, "");
       const lbl = labels?.[labelKey("environment", path)];
@@ -97,7 +72,7 @@ export default function SecretsPage() {
     });
 
   const otherEngines = Object.entries(mounts ?? {}).filter(
-    ([, info]) => info.type !== "kv" && info.type !== "generic",
+    ([, info]) => !isKv(info.type),
   );
 
   const affectedRoles = React.useMemo(() => {

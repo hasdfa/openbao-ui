@@ -3,7 +3,7 @@ import { DM_Mono, DM_Sans } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 import { headers } from "next/headers";
-import { hardenedTransport, integrationOrigin } from "@/lib/transport";
+import { hardenedTransport, integrationOrigin, invasiveMode } from "@/lib/transport";
 
 // Inline script (run before paint) that applies the saved theme — treats a
 // missing or "system" preference as the OS preference — to avoid a flash.
@@ -37,7 +37,7 @@ export default async function RootLayout({
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-dvh antialiased">
-        <Providers transport={{ hardened, apiOrigin: hardened ? integrationOrigin() : null }}>{children}</Providers>
+        <Providers transport={{ hardened, apiOrigin: hardened ? integrationOrigin() : null, raw: invasiveMode() === "raw" }}>{children}</Providers>
       </body>
     </html>
   );

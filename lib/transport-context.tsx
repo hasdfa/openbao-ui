@@ -2,8 +2,8 @@
 
 import { createContext, useContext, useSyncExternalStore } from "react";
 
-export const TransportContext = createContext<{ hardened: boolean; apiOrigin: string | null }>({
-  hardened: false, apiOrigin: null,
+export const TransportContext = createContext<{ hardened: boolean; apiOrigin: string | null; raw: boolean }>({
+  hardened: false, apiOrigin: null, raw: false,
 });
 
 export function useTransport() {
