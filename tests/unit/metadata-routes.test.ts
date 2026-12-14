@@ -25,6 +25,7 @@ const request = (namespace = "team", method = "GET") => new NextRequest("http://
 });
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.unstubAllEnvs();
   mocks.token.mockResolvedValue("token");
   mocks.lookup.mockResolvedValue({ data: { namespace_path: "team/" } });
   mocks.capabilities.mockRejectedValue(new OpenBaoRequestError(403, ["denied"]));
@@ -64,6 +65,17 @@ describe("metadata route boundaries", () => {
   it("canonicalizes the authorized namespace in storage keys", async () => {
     expect((await onboarding.PUT(request("/team/", "PUT"))).status).toBe(200);
     expect(mocks.write).toHaveBeenCalledWith("onboarding::team", expect.objectContaining({ dismissed: true }));
+  });
+
+  it("answers 404 for managed-only stores in raw mode, before authenticating", async () => {
+    vi.stubEnv("OPENBAO_UI_INVASIVE_MODE", "raw");
+    for (const route of [roles, credentials, templates, onboarding]) {
+      expect((await route.GET(request())).status).toBe(404);
+      expect((await route.PUT(request("team", "PUT"))).status).toBe(404);
+    }
+    expect((await labels.GET(request())).status).toBe(200);
+    expect(mocks.token).toHaveBeenCalledTimes(1);
+    expect(mocks.write).not.toHaveBeenCalled();
   });
 
   it("rejects malformed entries before changing a stored collection", async () => {
