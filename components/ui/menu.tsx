@@ -155,7 +155,7 @@ export function Menu({
           style={{ top, left, width }}
           className={cn(
             // Grows out of the trigger's corner, so the panel reads as belonging to it.
-            "fixed z-50 max-h-[min(24rem,60vh)] overflow-auto rounded-xl border bg-popover p-1 shadow-lg duration-150 ease-out animate-in fade-in-0 zoom-in-95 data-[state=closed]:pointer-events-none data-[state=closed]:duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95",
+            "fixed z-50 max-h-[min(24rem,60vh)] overflow-auto rounded-xl border bg-popover p-1 shadow-lg duration-150 ease-out animate-in fade-in-0 zoom-in-95 data-[state=closed]:pointer-events-none data-[state=closed]:duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:fill-mode-forwards",
             align === "end" ? "origin-top-right" : "origin-top-left",
           )}
         >
