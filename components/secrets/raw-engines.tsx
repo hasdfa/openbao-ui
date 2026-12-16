@@ -13,11 +13,13 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { allows, usePathCaps } from "@/lib/acl";
 import { useDisableSecretEngine, useMounts } from "@/lib/kv";
+import { useClearLabel } from "@/lib/labels";
 
 /** Raw mode: every mount by its real path, with no project or environment reading of it. */
 export function RawEngines() {
   const { data: mounts, isLoading, isError } = useMounts();
   const disable = useDisableSecretEngine();
+  const clearLabel = useClearLabel();
   const [enabling, setEnabling] = React.useState(false);
   const [disabling, setDisabling] = React.useState<string | null>(null);
   const [disableError, setDisableError] = React.useState<string | null>(null);
@@ -33,6 +35,8 @@ export function RawEngines() {
     setDisableError(null);
     try {
       await disable.mutateAsync(disablingName);
+      // A label left from managed mode would name a new mount enabled at this path.
+      await clearLabel.mutateAsync({ scope: "environment", ref: `${disablingName}/` }).catch(() => {});
       setDisabling(null);
     } catch (err) {
       setDisableError(err instanceof Error ? err.message : "Failed to disable");
@@ -141,7 +145,7 @@ export function RawEngines() {
         description={`This permanently deletes the "${disablingName}" engine and ALL secrets stored in it. This cannot be undone.`}
         confirmText={disablingName}
         confirmLabel="Disable engine"
-        pending={disable.isPending}
+        pending={disable.isPending || clearLabel.isPending}
         error={disableError}
       />
     </div>
