@@ -39,6 +39,7 @@ test("raw mode shows engines as they are and drops the managed features", async 
   const listed = page.waitForRequest((r) => new URL(r.url()).pathname === `/ui2/api/bao/${mount}/metadata/`);
   await page.locator(`a[href="/ui2/secrets/${mount}"]`).click();
   await listed;
+  await expect(page.getByRole("button", { name: "Switch environment" })).toContainText(mount);
   await expect(page.getByRole("button", { name: "New secret" })).toBeVisible();
   await page.goto("/ui2/secrets");
   await page.getByRole("button", { name: `Disable ${mount}/` }).click();
