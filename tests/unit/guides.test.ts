@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildSnippets } from "@/lib/guides";
+import { buildAppRoleSetup, buildSnippets } from "@/lib/guides";
 
 describe("buildSnippets", () => {
   const base = {
@@ -8,6 +8,7 @@ describe("buildSnippets", () => {
     mount: "secret",
     path: "app/config",
     auth: "token" as const,
+    v2: true,
   };
 
   it("emits one snippet per supported language", () => {
@@ -22,8 +23,17 @@ describe("buildSnippets", () => {
     expect(byId.cli).toContain("bao kv get -mount=secret app/config");
     // curl / node hit the KV v2 read path under /v1
     expect(byId.curl).toContain("/v1/secret/data/app/config");
+    expect(byId.curl).toContain("| jq '.data.data'");
     expect(byId.node).toContain("/v1/secret/data/app/config");
+    expect(byId.node).toContain("console.log(data.data);");
+    expect(byId.go).toContain('client.KVv2("secret").Get(');
+    expect(byId.go).not.toContain("KVv1");
     expect(byId.python).toContain('mount_point="secret"');
+    expect(byId.python).toContain("kv.v2.read_secret_version(");
+    expect(byId.python).toContain('print(resp["data"]["data"])');
+    expect(byId.python).not.toContain("kv.v1");
+    expect(byId.agent).toContain('with secret "secret/data/app/config"');
+    expect(byId.agent).toContain("range $k, $v := .Data.data }}");
   });
 
   it("switches auth flow for AppRole", () => {
@@ -40,7 +50,7 @@ describe("buildSnippets", () => {
 
   it("normalizes slashes and falls back to sane defaults", () => {
     const out = Object.fromEntries(
-      buildSnippets({ addr: "https://x/", mount: "/kv/", path: "/a/b/", auth: "token" }).map(
+      buildSnippets({ addr: "https://x/", mount: "/kv/", path: "/a/b/", auth: "token", v2: true }).map(
         (s) => [s.id, s.code],
       ),
     );
@@ -49,8 +59,77 @@ describe("buildSnippets", () => {
   });
 });
 
+describe("KV v1 / generic mounts", () => {
+  const v1 = {
+    addr: "https://bao.example.com",
+    mount: "legacy",
+    path: "app/config",
+    auth: "token" as const,
+    v2: false,
+  };
+
+  it("reads the flat path and top-level data in every snippet", () => {
+    const byId = Object.fromEntries(buildSnippets(v1).map((s) => [s.id, s.code]));
+    expect(byId.curl).toContain(`"$BAO_ADDR/v1/legacy/app/config" | jq '.data'`);
+    expect(byId.curl).not.toContain("legacy/data/");
+    expect(byId.curl).not.toContain(".data.data");
+    expect(byId.node).toContain("/v1/legacy/app/config");
+    expect(byId.node).toContain("console.log(data);");
+    expect(byId.node).not.toContain("data.data");
+    expect(byId.node).not.toContain("legacy/data/");
+    expect(byId.go).toContain('client.KVv1("legacy").Get(ctx, "app/config")');
+    expect(byId.go).not.toContain("KVv2");
+    expect(byId.python).toContain("client.secrets.kv.v1.read_secret(");
+    expect(byId.python).toContain('print(resp["data"])');
+    expect(byId.python).not.toContain("kv.v2");
+    expect(byId.python).not.toContain('["data"]["data"]');
+    expect(byId.agent).toContain('with secret "legacy/app/config"');
+    expect(byId.agent).toContain("range $k, $v := .Data }}");
+    expect(byId.agent).not.toContain(".Data.data");
+    expect(byId.agent).not.toContain("legacy/data/");
+  });
+
+  it("keeps the CLI snippet identical to v2", () => {
+    const cli = buildSnippets(v1).find((s) => s.id === "cli");
+    const v2Cli = buildSnippets({ ...v1, v2: true }).find((s) => s.id === "cli");
+    expect(cli?.code).toContain("bao kv get -mount=legacy app/config");
+    expect(cli).toEqual(v2Cli);
+  });
+
+  it("encodes v1 URL path components", () => {
+    const curl = buildSnippets({ ...v1, path: "app/a b?field" }).find((s) => s.id === "curl");
+    expect(curl?.code).toContain("/v1/legacy/app/a%20b%3Ffield");
+  });
+
+  it("AppRole login flow is unchanged for v1", () => {
+    const curl = buildSnippets({ ...v1, auth: "approle" }).find((s) => s.id === "curl");
+    expect(curl?.code).toContain("auth/approle/login");
+    expect(curl?.code).toContain("/v1/legacy/app/config");
+  });
+});
+
+describe("buildAppRoleSetup", () => {
+  it("grants read on the KV v2 data and metadata paths", () => {
+    const setup = buildAppRoleSetup({ mount: "secret", path: "app/config", v2: true });
+    expect(setup).toContain('path "secret/data/app/config" {\n  capabilities = ["read"]\n}');
+    expect(setup).toContain('path "secret/metadata/app/config" {\n  capabilities = ["read"]\n}');
+  });
+
+  it("grants read on a single flat path for KV v1", () => {
+    const setup = buildAppRoleSetup({ mount: "legacy", path: "app/config", v2: false });
+    expect(setup).toContain('path "legacy/app/config" {\n  capabilities = ["read"]\n}');
+    expect(setup).not.toContain("legacy/data/");
+    expect(setup).not.toContain("metadata");
+  });
+
+  it("normalizes slashes for KV v1", () => {
+    const setup = buildAppRoleSetup({ mount: "/legacy/", path: "/app/config/", v2: false });
+    expect(setup).toContain('path "legacy/app/config"');
+  });
+});
+
 it("sets the namespace before both AppRole login and secret reads", () => {
-  const snippets = buildSnippets({ addr: "https://api.example", mount: "secret", path: "app/config", auth: "approle", namespace: "org/team" });
+  const snippets = buildSnippets({ addr: "https://api.example", mount: "secret", path: "app/config", auth: "approle", namespace: "org/team", v2: true });
   const code = Object.fromEntries(snippets.map(s => [s.id, s.code]));
   expect(code.cli).toMatch(/export BAO_NAMESPACE="org\/team"[\s\S]*auth\/approle\/login[\s\S]*bao kv get/);
   expect(code.curl.match(/-H "X-Vault-Namespace: \$BAO_NAMESPACE"/g)).toHaveLength(2);
@@ -61,7 +140,7 @@ it("sets the namespace before both AppRole login and secret reads", () => {
 });
 
 it("quotes shell substitutions and encodes URL path components", () => {
-  const snippets = buildSnippets({ addr: "https://api.example", mount: "secret", path: "app/a b?field", auth: "token", namespace: "org/$team" });
+  const snippets = buildSnippets({ addr: "https://api.example", mount: "secret", path: "app/a b?field", auth: "token", namespace: "org/$team", v2: true });
   const code = Object.fromEntries(snippets.map(s => [s.id, s.code]));
   expect(code.cli).toContain('export BAO_NAMESPACE="org/\\$team"');
   expect(code.cli).toContain("bao kv get -mount=secret 'app/a b?field'");
