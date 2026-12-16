@@ -7,7 +7,7 @@ import * as React from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/lib/acl";
-import { useAuthMethods } from "@/lib/auth-methods";
+import { authType, useAuthMethods } from "@/lib/auth-methods";
 import { baoFetch } from "@/lib/bao-client";
 import { useGroupsDetailed } from "@/lib/identity";
 import { useMounts } from "@/lib/kv";
@@ -74,7 +74,7 @@ export function GettingStarted() {
       description: "Let your team log in with Google (OIDC).",
       href: "/access/auth",
       action: "Set up Google",
-      done: (auth.data ?? []).some((m) => m.type === "oidc"),
+      done: (auth.data ?? []).some((m) => authType(m.type) === "oidc"),
     },
     {
       id: "environment",
