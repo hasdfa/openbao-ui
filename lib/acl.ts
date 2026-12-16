@@ -60,10 +60,17 @@ export function allows(caps: string[] | null | undefined, need: readonly Cap[]):
 
 const SEE: readonly Cap[] = ["read", "list"];
 
-function canPath(acl: AclData | undefined, path: string, need: readonly Cap[]): boolean {
+// Resultant-ACL keys are absolute from the root namespace, e.g. `ops/sys/mounts`.
+export function canPath(acl: AclData | undefined, namespace: string, path: string, need: readonly Cap[]): boolean {
   if (!acl) return true; // optimistic while loading, so the nav doesn't flicker
   if (acl.root) return true;
-  return allows(matching(acl, path), need);
+  // Clean the namespace as fetch and OpenBao do: ` /ops//team/./` is `ops/team`, `ops/team/..` is `ops`.
+  const ns = namespace
+    .trim()
+    .split("/")
+    .reduce<string[]>((out, s) => (s === ".." ? out.slice(0, -1) : s && s !== "." ? [...out, s] : out), [])
+    .join("/");
+  return allows(matching(acl, ns ? `${ns}/${path}` : path), need);
 }
 
 /**
@@ -74,7 +81,8 @@ function canPath(acl: AclData | undefined, path: string, need: readonly Cap[]): 
  */
 export function useCan() {
   const { data } = useResultantAcl();
-  return (path: string, need: readonly Cap[] = SEE) => canPath(data, path, need);
+  const { namespace } = useNamespace();
+  return (path: string, need: readonly Cap[] = SEE) => canPath(data, namespace, path, need);
 }
 
 /**
