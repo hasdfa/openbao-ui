@@ -116,12 +116,11 @@ describe("supportsListFilter", () => {
     ["2.10.0", true],
     ["3.0.0", true],
     ["2.4.0-beta1", true],
+    ["(version unknown)", true],
+    ["", true],
     ["2.3.2", false],
-    ["2.4.", false],
-    ["2.4.unknown", false],
+    ["v2.3.0-beta1", false],
     ["1.9.0", false],
-    ["", false],
-    [undefined, false],
   ])("%s -> %s", (version, ok) => {
     expect(supportsListFilter(version)).toBe(ok);
   });

@@ -33,7 +33,7 @@ export function GrantAccessDialog({
 }) {
   const apply = useApplyAccessRole();
   const seal = useSealStatus();
-  const listRoots = supportsListFilter(seal.data?.version);
+  const listRoots = seal.data ? supportsListFilter(seal.data.version) : false;
 
   const [name, setName] = React.useState(initial?.name ?? initialProject ?? "");
   const [description, setDescription] = React.useState(initial?.description ?? "");
@@ -75,7 +75,8 @@ export function GrantAccessDialog({
       return;
     }
     // The preview depends on the server version; never write a policy it didn't show.
-    if (!seal.data) {
+    if (!seal.data && targets.some((t) => t.envPath === undefined)) {
+      void seal.refetch();
       setError("Could not read the OpenBao version yet; try again");
       return;
     }

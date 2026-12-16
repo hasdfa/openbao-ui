@@ -101,9 +101,11 @@ export function useApplyAccessRole() {
       if (envs.length === 0) throw new Error("No environments matched this selection");
       // Servers before 2.4 reject the filtered root list; they keep the per-path grants only.
       // A failed version lookup aborts rather than silently dropping discovery on Sync.
+      // Env folders never get the root list, so they don't need the version.
       const listRoots =
         vars.listRoots ??
-        supportsListFilter((await baoFetch<SealStatus>({ path: "sys/seal-status", namespace })).version);
+        (envs.some((e) => e.envPath === undefined) &&
+          supportsListFilter((await baoFetch<SealStatus>({ path: "sys/seal-status", namespace })).version));
       const policy = buildAccessPolicy({ envs, level: role.level, paths: role.paths, listRoots });
 
       // Only overwrite a policy this UI manages. A grant named `default`,

@@ -60,10 +60,11 @@ const capsList = (c: string[]) => c.map((x) => `"${x}"`).join(", ");
 // older servers reject the whole policy). See "Filtering list or scan results".
 const LIST_RESPONSE_FILTER = "{{ .path }}{{ .key }}";
 
-/** Whether an OpenBao version (from sys/seal-status) accepts the LIST response filter. */
-export function supportsListFilter(version: string | undefined): boolean {
-  const m = /^v?(\d+)\.(\d+)\.\d+(?:[-+][0-9A-Za-z.+-]*)?$/.exec(version ?? "");
-  return !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 4));
+/** False only for a version (from sys/seal-status) known to predate the LIST response filter.
+ *  An unrecognised version gets the filter: a server that rejects it fails the write loudly. */
+export function supportsListFilter(version: string): boolean {
+  const m = /^v?(\d+)\.(\d+)(?:\.|$)/.exec(version);
+  return !m || Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 4);
 }
 
 /**
