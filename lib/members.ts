@@ -26,7 +26,7 @@ export function memberAliasNames(aliases: MemberAlias[] | null | undefined): str
 
 /** The list label: the login alias people know; falls back to the entity name. */
 export function memberDisplayName(member: MemberLike): string {
-  return memberAliasNames(member.aliases)[0] ?? member.name;
+  return member.aliases?.find((a) => a?.name)?.name ?? member.name;
 }
 
 /** Case-insensitive substring match on the generated name and every alias. */
