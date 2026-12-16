@@ -38,16 +38,18 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     setError(null);
     const segment = /^[a-zA-Z0-9._-]+$/;
-    // Raw mode takes any mount path OpenBao does, nested ones included.
-    const valid = raw
-      ? mount.split("/").every((s) => segment.test(s) && s !== "." && s !== "..")
-      : segment.test(mount);
-    if (!valid) {
-      setError(
-        raw
-          ? "Mount path is required (letters, numbers, _ . - in each segment)"
-          : "Name is required (letters, numbers, _ . - — no slashes)",
-      );
+    const parts = mount.split("/");
+    let invalid: string | null = null;
+    if (!raw) {
+      if (!segment.test(mount)) invalid = "Name is required (letters, numbers, _ . - — no slashes)";
+    } else if (!parts.every((s) => segment.test(s) && s !== "." && s !== "..")) {
+      invalid = "Mount path is required (letters, numbers, _ . - in each segment)";
+    } else if (parts.length > 1 && parts.at(-1) === "tune") {
+      // OpenBao routes <mount>/tune to that mount's tuning endpoint, which would retune a live engine.
+      invalid = "A nested mount path cannot end in /tune";
+    }
+    if (invalid) {
+      setError(invalid);
       return;
     }
     try {

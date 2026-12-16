@@ -28,10 +28,17 @@ test("raw mode shows engines as they are and drops the managed features", async 
   // A nested mount path is enabled, opened and disabled under its real name.
   const mount = `team/raw-${Date.now()}`;
   await page.getByRole("button", { name: "Enable KV engine" }).click();
+  // `<mount>/tune` is OpenBao's tuning endpoint for an existing mount, not a new mount.
+  await page.getByPlaceholder("secret", { exact: true }).fill("secret/tune");
+  await page.getByRole("button", { name: "Enable engine" }).click();
+  await expect(page.getByText("cannot end in /tune")).toBeVisible();
   await page.getByPlaceholder("secret", { exact: true }).fill(mount);
   await page.getByRole("button", { name: "Enable engine" }).click();
   await expect(page.getByText("KV engine enabled")).toBeVisible();
+  // The browser must list the nested mount itself, not treat `team` as the mount.
+  const listed = page.waitForRequest((r) => r.url().includes(`/api/bao/${mount}/metadata`));
   await page.locator(`a[href="/ui2/secrets/${mount}"]`).click();
+  await listed;
   await expect(page.getByRole("button", { name: "New secret" })).toBeVisible();
   await page.goto("/ui2/secrets");
   await page.getByRole("button", { name: `Disable ${mount}/` }).click();
@@ -51,6 +58,7 @@ test("raw mode shows engines as they are and drops the managed features", async 
   await page.goto("/ui2/guides");
   await expect(page.getByRole("heading", { name: "Integration guides" })).toBeVisible();
   // Nothing left on screen in raw mode may still ask for managed data.
+  await page.waitForLoadState("networkidle");
   expect(managedCalls).toEqual([]);
 
   const statuses = await page.evaluate(

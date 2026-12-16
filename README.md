@@ -360,8 +360,8 @@ Raw mode is not read-only. It removes the features that create policies,
 groups, AppRoles or auth mounts under names the UI chooses, and the Secrets
 page no longer reads KV mounts as environments and folders as projects. Their
 API routes answer 404 and their pages say they are unavailable. The KV browser,
-Structure and Compare still say "environment" and "project"; they only read,
-and they show the real paths.
+Structure and Compare still say "environment" and "project". They show the
+real paths and write only the secrets you edit there.
 
 **Upgrading a UI-only deployment:** earlier versions of this image behaved as
 `managed`. If you use projects, Team roles or project credentials there, set

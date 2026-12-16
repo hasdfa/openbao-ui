@@ -11,7 +11,7 @@ import { SUPPORTED, destinationFor, engineMeta, isKv } from "@/components/secret
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { allows, useCan, usePathCaps } from "@/lib/acl";
+import { allows, useCan, usePathCaps, useResultantAcl } from "@/lib/acl";
 import { useDisableSecretEngine, useMounts } from "@/lib/kv";
 
 /** Raw mode: every mount by its real path, with no project or environment reading of it. */
@@ -23,7 +23,14 @@ export function RawEngines() {
   const [disabling, setDisabling] = React.useState<string | null>(null);
   const [disableError, setDisableError] = React.useState<string | null>(null);
 
+  const acl = useResultantAcl().data;
+  // A policy may grant mounts only under a prefix such as sys/mounts/team/*. Offer
+  // the dialog then too; OpenBao decides on the path that is actually entered.
+  const scopedEnable = Object.entries({ ...acl?.exact, ...acl?.glob }).some(
+    ([path, caps]) => path.startsWith("sys/mounts/") && allows(caps, ["create", "update", "sudo"]),
+  );
   const canEnable =
+    scopedEnable ||
     can("sys/mounts/_ui_probe", ["create", "update", "sudo"]) ||
     can("sys/mounts", ["create", "update", "sudo"]);
   const engines = Object.entries(mounts ?? {}).sort(([a], [b]) => a.localeCompare(b));
@@ -113,7 +120,7 @@ export function RawEngines() {
                   <div className="min-w-0 flex-1 opacity-60">{row}</div>
                 )}
                 {/* Same reach as managed mode: only KV engines can be disabled from here. */}
-                {isKv(info.type) && allows(mountCaps.data?.[mountPath(path)], ["delete"]) ? (
+                {isKv(info.type) && mountCaps.isSuccess && allows(mountCaps.data[mountPath(path)], ["delete"]) ? (
                   <Button
                     type="button"
                     variant="ghost"
