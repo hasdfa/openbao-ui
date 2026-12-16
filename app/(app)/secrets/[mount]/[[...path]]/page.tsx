@@ -8,6 +8,7 @@ import { DatabaseDashboard } from "@/components/engines/database-dashboard";
 import { PkiDashboard } from "@/components/engines/pki-dashboard";
 import { SshDashboard } from "@/components/engines/ssh-dashboard";
 import { TransitDashboard } from "@/components/engines/transit-dashboard";
+import { engineType } from "@/components/secrets/engines";
 import { KvBrowser } from "@/components/kv/kv-browser";
 import { useMounts } from "@/lib/kv";
 import { safeDecode } from "@/lib/secrets-href";
@@ -52,7 +53,7 @@ export default function MountPage() {
   }, [mounts.data, params.mount, (params.path ?? []).join("/")]);
 
   const info = mounts.data?.[`${mount}/`];
-  const type = info?.type;
+  const type = info ? engineType(info.type) : undefined;
 
   if (mounts.isLoading) {
     return (
