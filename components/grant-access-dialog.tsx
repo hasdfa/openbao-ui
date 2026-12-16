@@ -33,6 +33,7 @@ export function GrantAccessDialog({
 }) {
   const apply = useApplyAccessRole();
   const seal = useSealStatus();
+  const listRoots = supportsListFilter(seal.data?.version);
 
   const [name, setName] = React.useState(initial?.name ?? initialProject ?? "");
   const [description, setDescription] = React.useState(initial?.description ?? "");
@@ -52,7 +53,7 @@ export function GrantAccessDialog({
   let preview = "";
   let previewError: string | null = null;
   try {
-    preview = previewPolicy(role, supportsListFilter(seal.data?.version));
+    preview = previewPolicy(role, listRoots);
   } catch (err) {
     previewError = err instanceof Error ? err.message : "Invalid policy scope";
   }
@@ -73,8 +74,13 @@ export function GrantAccessDialog({
       setError("Pick at least one secret path (or “Everything”)");
       return;
     }
+    // The preview depends on the server version; never write a policy it didn't show.
+    if (!seal.data) {
+      setError("Could not read the OpenBao version yet; try again");
+      return;
+    }
     try {
-      await apply.mutateAsync({ role });
+      await apply.mutateAsync({ role, listRoots });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to apply");

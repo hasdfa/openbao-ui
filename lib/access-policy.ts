@@ -8,10 +8,8 @@
 //   "shared/stripe/config" -> <mount>/data/shared/stripe/config  (one secret)
 //   "*"                    -> <mount>/data/*                (the whole environment)
 //
-// With `listRoots`, each mount-per-environment target also gets a `list` on
-// <mount>/metadata with a response filter: that root list is how the UI
-// discovers projects, and the filter (OpenBao ≥ 2.4.0; older servers reject the
-// whole policy) keeps entries the token cannot read or list out of the response.
+// With `listRoots`, each mount-per-environment target also gets a filtered
+// `list` on <mount>/metadata, which is how the UI discovers projects.
 //
 // Supports both physical layouts:
 //   - mount per environment:        { mount: "prod" }                    -> prod/data/<p>
@@ -58,17 +56,13 @@ const META_CAPS: Record<AccessLevel, string[]> = {
 
 const capsList = (c: string[]) => c.map((x) => `"${x}"`).join(", ");
 
-/**
- * Filter for LIST responses: each returned key is templated into a path
- * (`<list path><key>`) and checked against the ACL, so only entries the token
- * can actually read (leaves) or list (folders) are returned. Documented at
- * openbao.org/docs/concepts/policies — "Filtering list or scan results".
- */
+// Drops LIST entries whose `<list path><key>` the token can't access (OpenBao ≥ 2.4;
+// older servers reject the whole policy). See "Filtering list or scan results".
 const LIST_RESPONSE_FILTER = "{{ .path }}{{ .key }}";
 
 /** Whether an OpenBao version (from sys/seal-status) accepts the LIST response filter. */
 export function supportsListFilter(version: string | undefined): boolean {
-  const m = /^v?(\d+)\.(\d+)\./.exec(version ?? "");
+  const m = /^v?(\d+)\.(\d+)\.\d+(?:[-+][0-9A-Za-z.+-]*)?$/.exec(version ?? "");
   return !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 4));
 }
 

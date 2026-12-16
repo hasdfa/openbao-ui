@@ -94,13 +94,16 @@ export function useApplyAccessRole() {
   const save = useSaveAccessRoles();
   return useMutation({
     meta: { success: "Access role applied", silentError: true },
-    mutationFn: async (vars: { role: AccessRole }) => {
+    // `listRoots` lets a caller that showed a preview write exactly that policy.
+    mutationFn: async (vars: { role: AccessRole; listRoots?: boolean }) => {
       const { role } = vars;
       const envs = resolveEnvs(role.env);
       if (envs.length === 0) throw new Error("No environments matched this selection");
       // Servers before 2.4 reject the filtered root list; they keep the per-path grants only.
-      const seal = await baoFetch<SealStatus>({ path: "sys/seal-status", namespace }).catch(() => undefined);
-      const listRoots = supportsListFilter(seal?.version);
+      // A failed version lookup aborts rather than silently dropping discovery on Sync.
+      const listRoots =
+        vars.listRoots ??
+        supportsListFilter((await baoFetch<SealStatus>({ path: "sys/seal-status", namespace })).version);
       const policy = buildAccessPolicy({ envs, level: role.level, paths: role.paths, listRoots });
 
       // Only overwrite a policy this UI manages. A grant named `default`,
