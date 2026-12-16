@@ -5,12 +5,14 @@ import { API_BASE } from "@/lib/base-path";
 
 import {
   buildAccessPolicy,
+  supportsListFilter,
   type AccessLevel,
   type AccessScope,
   type EnvTarget,
 } from "@/lib/access-policy";
 import { baoFetch, BaoError, readApiJson } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
+import type { SealStatus } from "@/lib/system";
 
 // How a scoped role selects its environments — explicit multi-select of mounts,
 // or env folders within a single mount.
@@ -37,11 +39,12 @@ export function resolveEnvs(env: EnvSelector): EnvTarget[] {
 }
 
 /** Preview the policy a role would generate (pure; for the builder + display). */
-export function previewPolicy(role: AccessRole): string {
+export function previewPolicy(role: AccessRole, listRoots: boolean): string {
   const scope: AccessScope = {
     envs: resolveEnvs(role.env),
     level: role.level,
     paths: role.paths,
+    listRoots,
   };
   return buildAccessPolicy(scope);
 }
@@ -95,7 +98,10 @@ export function useApplyAccessRole() {
       const { role } = vars;
       const envs = resolveEnvs(role.env);
       if (envs.length === 0) throw new Error("No environments matched this selection");
-      const policy = buildAccessPolicy({ envs, level: role.level, paths: role.paths });
+      // Servers before 2.4 reject the filtered root list; they keep the per-path grants only.
+      const seal = await baoFetch<SealStatus>({ path: "sys/seal-status", namespace }).catch(() => undefined);
+      const listRoots = supportsListFilter(seal?.version);
+      const policy = buildAccessPolicy({ envs, level: role.level, paths: role.paths, listRoots });
 
       // Only overwrite a policy this UI manages. A grant named `default`,
       // `admin` or after any hand-written policy would silently replace it.

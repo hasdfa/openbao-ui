@@ -8,11 +8,10 @@
 //   "shared/stripe/config" -> <mount>/data/shared/stripe/config  (one secret)
 //   "*"                    -> <mount>/data/*                (the whole environment)
 //
-// Each environment also gets a `list` on its metadata root (<mount>/metadata,
-// or <mount>/metadata/<envPath> for the single-mount layout) with a response
-// filter: that root list is how the UI discovers projects, and the filter
-// (OpenBao ≥ 2.4.0) keeps entries the token cannot read or list out of the
-// response — a scoped role sees only the projects it was granted.
+// With `listRoots`, each mount-per-environment target also gets a `list` on
+// <mount>/metadata with a response filter: that root list is how the UI
+// discovers projects, and the filter (OpenBao ≥ 2.4.0; older servers reject the
+// whole policy) keeps entries the token cannot read or list out of the response.
 //
 // Supports both physical layouts:
 //   - mount per environment:        { mount: "prod" }                    -> prod/data/<p>
@@ -28,6 +27,7 @@ export type AccessScope = {
   envs: EnvTarget[];
   level: AccessLevel;
   paths?: string[]; // env-relative path suffixes; empty = whole environment ("*")
+  listRoots?: boolean; // add the filtered project-discovery list; see supportsListFilter
 };
 
 const strip = (s: string) => s.replace(/^\/+|\/+$/g, "");
@@ -66,6 +66,12 @@ const capsList = (c: string[]) => c.map((x) => `"${x}"`).join(", ");
  */
 const LIST_RESPONSE_FILTER = "{{ .path }}{{ .key }}";
 
+/** Whether an OpenBao version (from sys/seal-status) accepts the LIST response filter. */
+export function supportsListFilter(version: string | undefined): boolean {
+  const m = /^v?(\d+)\.(\d+)\./.exec(version ?? "");
+  return !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 4));
+}
+
 /**
  * Build an ACL policy (HCL) granting `level` on the chosen `paths` within each
  * environment. Paths are de-duplicated and stably ordered. Empty `paths` grants
@@ -95,10 +101,13 @@ export function buildAccessPolicy(scope: AccessScope): string {
       add(`${dataPrefix}/${p}`, DATA_CAPS[scope.level]);
       add(`${metaPrefix}/${p}`, META_CAPS[scope.level]);
     }
-    // Listing projects happens on the metadata root, which the per-path
-    // grants above don't cover. The response filter keeps other projects'
-    // names out of the list.
-    add(metaPrefix, ["list"], LIST_RESPONSE_FILTER);
+  }
+  // After every explicit grant, so a discovery rule never displaces one.
+  // Project discovery lists only mount roots, so env folders get none.
+  if (scope.listRoots) {
+    for (const env of scope.envs) {
+      if (env.envPath === undefined) add(`${policyPath(env.mount)}/metadata`, ["list"], LIST_RESPONSE_FILTER);
+    }
   }
 
   const where = scope.envs

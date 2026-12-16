@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { type AccessLevel } from "@/lib/access-policy";
+import { supportsListFilter, type AccessLevel } from "@/lib/access-policy";
 import {
   previewPolicy,
   resolveEnvs,
@@ -16,6 +16,7 @@ import {
   type AccessRole,
   type EnvSelector,
 } from "@/lib/access-roles";
+import { useSealStatus } from "@/lib/system";
 
 const LEVELS: AccessLevel[] = ["viewer", "editor", "admin"];
 
@@ -31,6 +32,7 @@ export function GrantAccessDialog({
   onClose: () => void;
 }) {
   const apply = useApplyAccessRole();
+  const seal = useSealStatus();
 
   const [name, setName] = React.useState(initial?.name ?? initialProject ?? "");
   const [description, setDescription] = React.useState(initial?.description ?? "");
@@ -50,7 +52,7 @@ export function GrantAccessDialog({
   let preview = "";
   let previewError: string | null = null;
   try {
-    preview = previewPolicy(role);
+    preview = previewPolicy(role, supportsListFilter(seal.data?.version));
   } catch (err) {
     previewError = err instanceof Error ? err.message : "Invalid policy scope";
   }
