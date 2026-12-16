@@ -21,7 +21,7 @@ import {
   type EnvSelector,
 } from "@/lib/access-roles";
 import {
-  useEntitiesDetailed,
+  useEntities,
   useEntity,
   useGroupsDetailed,
   useSetGroupMembers,
@@ -37,7 +37,7 @@ function envSummary(env: EnvSelector): string {
 }
 
 export default function TeamPage() {
-  const entities = useEntitiesDetailed();
+  const entities = useEntities();
   const groupsQ = useGroupsDetailed();
   const templates = useRoleTemplates();
   const apply = useApplyRoleTemplate();
@@ -57,7 +57,9 @@ export default function TeamPage() {
     (templates.data ?? []).map((t) => [t.name, t.color]),
   );
 
-  const members = (entities.data ?? []).filter((m) => memberMatches(m, q));
+  const members = (entities.data ?? [])
+    .filter((m) => memberMatches(m, q))
+    .sort((a, b) => memberDisplayName(a).localeCompare(memberDisplayName(b)));
 
   return (
     <div className="max-w-5xl px-4 py-6 md:px-8">
