@@ -1,6 +1,6 @@
 "use client";
 
-import { useIntegrationOrigin } from "@/lib/transport-context";
+import { useIntegrationOrigin, useTransport } from "@/lib/transport-context";
 import { BookOpen, Wand2 } from "lucide-react";
 import * as React from "react";
 
@@ -10,7 +10,6 @@ import { IssueCredentialDialog } from "@/components/issue-credential-dialog";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useProjectCredentials } from "@/lib/project-credentials";
 import { Input } from "@/components/ui/input";
 import { Label as FieldLabel } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,7 +23,7 @@ import { cn } from "@/lib/utils";
 export default function GuidesPage() {
   const { data: mounts, isLoading } = useMounts();
   const { data: labels } = useLabels();
-  const projectCreds = useProjectCredentials();
+  const { raw } = useTransport();
   const [issuing, setIssuing] = React.useState(false);
 
   // "Environments" are the KV engines you can read secrets from.
@@ -147,9 +146,11 @@ export default function GuidesPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-                  <Button size="sm" variant="outline" onClick={() => setIssuing(true)}>
-                    <Wand2 /> Create it for me
-                  </Button>
+                  {raw ? null : (
+                    <Button size="sm" variant="outline" onClick={() => setIssuing(true)}>
+                      <Wand2 /> Create it for me
+                    </Button>
+                  )}
                   <CopyButton value={setup} label="Copy" />
                 </div>
               </div>

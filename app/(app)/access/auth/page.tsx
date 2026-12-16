@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { DetailPane, ListDetail, ListPane } from "@/components/list-detail";
 import { buildBody, roleFormValues, type FieldSpec } from "@/lib/auth-forms";
 import { BaoError } from "@/lib/bao-client";
+import { useTransport } from "@/lib/transport-context";
 import { oidcCallbackUrl, useUiConfig } from "@/lib/ui-config";
 import {
   AuthMount,
@@ -51,6 +52,7 @@ export default function AuthMethodsPage() {
   const [selected, setSelected] = React.useState<AuthMount | null>(null);
   const [enabling, setEnabling] = React.useState(false);
   const [googleWizard, setGoogleWizard] = React.useState(false);
+  const { raw } = useTransport();
   const [disabling, setDisabling] = React.useState<AuthMount | null>(null);
   const disable = useDisableAuth();
 
@@ -63,14 +65,16 @@ export default function AuthMethodsPage() {
         <Button size="sm" className="mb-2 w-full" onClick={() => setEnabling(true)}>
           <Plus /> Enable method
         </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="mb-2 w-full"
-          onClick={() => setGoogleWizard(true)}
-        >
-          <LogIn /> Set up Google sign-in
-        </Button>
+        {raw ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            className="mb-2 w-full"
+            onClick={() => setGoogleWizard(true)}
+          >
+            <LogIn /> Set up Google sign-in
+          </Button>
+        )}
         {methods.isLoading ? (
           <p className="p-2 text-sm text-muted-foreground">Loading…</p>
         ) : methods.isError ? (

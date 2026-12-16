@@ -21,6 +21,7 @@ import { useSession } from "@/lib/auth-hooks";
 import { usePolicies } from "@/lib/access";
 import { useMounts } from "@/lib/kv";
 import { useSealStatus } from "@/lib/system";
+import { useTransport } from "@/lib/transport-context";
 
 export default function OverviewPage() {
   const seal = useSealStatus();
@@ -29,6 +30,7 @@ export default function OverviewPage() {
   const auth = useAuthMethods();
   const policies = usePolicies();
   const acl = useResultantAcl();
+  const { raw } = useTransport();
 
   const sealed = seal.data?.sealed;
 
@@ -40,7 +42,7 @@ export default function OverviewPage() {
         className="mb-6"
       />
 
-      <GettingStarted />
+      {raw ? null : <GettingStarted />}
 
       {/* hero: the two things you check first */}
       <div className="grid gap-4 sm:grid-cols-2">

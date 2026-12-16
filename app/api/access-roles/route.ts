@@ -6,6 +6,7 @@ import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
 import { isAccessRole } from "@/lib/metadata-validation";
 import { readJsonObject } from "@/lib/request-body";
+import { managedOnly } from "@/lib/transport";
 import { requireOperator } from "@/lib/ui-admin";
 
 /**
@@ -23,6 +24,8 @@ export const dynamic = "force-dynamic";
 const key = (ns: string) => `access-roles::${ns}`;
 
 export async function GET(req: NextRequest) {
+  const unavailable = managedOnly();
+  if (unavailable) return unavailable;
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
@@ -30,6 +33,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const unavailable = managedOnly();
+  if (unavailable) return unavailable;
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
