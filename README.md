@@ -357,8 +357,11 @@ over OpenBao.
 | Browsing and editing secrets, policies, auth methods, tokens | yes | yes |
 
 Raw mode is not read-only. It removes the features that create policies,
-groups, AppRoles or auth mounts under names the UI chooses, and the reading of
-KV mounts as environments and folders as projects. Their API routes answer 404.
+groups, AppRoles or auth mounts under names the UI chooses, and the Secrets
+page no longer reads KV mounts as environments and folders as projects. Their
+API routes answer 404 and their pages say they are unavailable. The KV browser,
+Structure and Compare still say "environment" and "project"; they only read,
+and they show the real paths.
 
 **Upgrading a UI-only deployment:** earlier versions of this image behaved as
 `managed`. If you use projects, Team roles or project credentials there, set
