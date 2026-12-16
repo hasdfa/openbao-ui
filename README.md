@@ -338,8 +338,36 @@ docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 \
   ghcr.io/hasdfa/openbao-ui-standalone:<version>
 ```
 
-- The UI keeps its own settings (labels, roles, branding) in `/data/ui.db`.
+- The UI keeps its own settings (labels, branding) in `/data/ui.db`.
   Mount a volume there. OpenBao's data stays on your server.
+- This image runs in **raw mode** by default; see below.
+
+### Raw and managed mode
+
+`OPENBAO_UI_INVASIVE_MODE` decides how much of its own structure the UI lays
+over OpenBao.
+
+| | `managed` | `raw` |
+| --- | --- | --- |
+| Default in | the single image, `pnpm dev` | the UI-only image |
+| Secrets page | projects across KV environments | every engine by its mount path |
+| Projects, Grant access, role templates | yes | off |
+| Project credentials (AppRoles the UI names and tracks) | yes | off |
+| Google sign-in wizard, getting-started checklist | yes | off |
+| Browsing and editing secrets, policies, auth methods, tokens | yes | yes |
+
+Raw mode is not read-only. It removes the features that create policies,
+groups, AppRoles or auth mounts under names the UI chooses, and the Secrets
+page no longer reads KV mounts as environments and folders as projects. Their
+API routes answer 404 and their pages say they are unavailable. The KV browser,
+Structure and Compare still say "environment" and "project". They show the
+real paths and write only the secrets you edit there.
+
+**Upgrading a UI-only deployment:** earlier versions of this image behaved as
+`managed`. If you use projects, Team roles or project credentials there, set
+`-e OPENBAO_UI_INVASIVE_MODE=managed` before upgrading. Nothing is deleted in
+raw mode: the policies, groups and AppRoles stay in OpenBao and their records
+stay in `ui.db`, so switching back restores those pages.
 - Tags: `:X.Y.Z` for a UI release (never overwritten), `:latest` from `main`,
   and `:sha-<commit>` for any non-release build of the pinned OpenBao.
 - For a private CA, mount the CA bundle and set `NODE_EXTRA_CA_CERTS` to its path.

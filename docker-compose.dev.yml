@@ -15,4 +15,5 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       BAO_DEV: "1"
+      OPENBAO_UI_INVASIVE_MODE: ${OPENBAO_UI_INVASIVE_MODE:-managed}
       BAO_DEV_ROOT_TOKEN_ID: ${BAO_DEV_ROOT_TOKEN_ID:?set a development-only token in .env}

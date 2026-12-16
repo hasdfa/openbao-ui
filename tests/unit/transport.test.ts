@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { AttemptLimiter } from "@/lib/rate-limit";
 import { oidcOrigin } from "@/lib/request-origin";
+import { invasiveMode } from "@/lib/transport";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -71,5 +72,16 @@ describe("public origin", () => {
 
   it("requires browser provenance for cookie-backed mutations", () => {
     expect(isCrossSiteRequest(new Request("http://localhost", { headers: { cookie: "session=fixture" } }))).toBe(true);
+  });
+});
+
+describe("invasive mode", () => {
+  it("defaults to managed and rejects unknown values", () => {
+    vi.stubEnv("OPENBAO_UI_INVASIVE_MODE", undefined);
+    expect(invasiveMode()).toBe("managed");
+    vi.stubEnv("OPENBAO_UI_INVASIVE_MODE", "raw");
+    expect(invasiveMode()).toBe("raw");
+    vi.stubEnv("OPENBAO_UI_INVASIVE_MODE", "readonly");
+    expect(() => invasiveMode()).toThrow("OPENBAO_UI_INVASIVE_MODE");
   });
 });
