@@ -36,12 +36,21 @@ describe("buildBody", () => {
     const prev = { token_policies: "a, b", user_claim: "sub", bound_claims: '{"a":1}', certificate: "PEM" };
     expect(buildBody(fields, { user_claim: "sub" }, prev)).toEqual({
       token_policies: [],
-      user_claim: "sub",
       bound_claims: {},
       certificate: "",
     });
     // fields that were blank before stay out of the body
     expect(buildBody(fields, {}, { user_claim: "" })).toEqual({});
+  });
+
+  it("sends only changed fields when editing", () => {
+    // an untouched list item with a comma must not be re-split into two
+    const prev = { token_policies: "a", bound_audiences: "urn:team:ops,finance", user_claim: "sub" };
+    const listFields = [...fields, { key: "bound_audiences", label: "Bound audiences", kind: "list" as const }];
+    expect(buildBody(listFields, { ...prev, token_policies: "a, b" }, prev)).toEqual({
+      token_policies: ["a", "b"],
+    });
+    expect(buildBody(listFields, prev, prev)).toEqual({});
   });
 
   it("rejects invalid and non-object JSON", () => {

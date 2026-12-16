@@ -22,8 +22,8 @@ function emptyValue(f: FieldSpec): unknown {
 
 /** Turn form values into an OpenBao write body. Empty fields are skipped so a
  *  create leaves backend defaults instead of writing empty values. When
- *  editing, pass the prefilled `prev` values: a field the user cleared is sent
- *  empty, because OpenBao keeps any field an update omits. */
+ *  editing, pass the prefilled `prev` values: only changed fields are sent
+ *  (OpenBao keeps any field an update omits), and a cleared one is sent empty. */
 export function buildBody(
   fields: FieldSpec[],
   vals: Record<string, string>,
@@ -32,6 +32,7 @@ export function buildBody(
   const body: Record<string, unknown> = {};
   for (const f of fields) {
     const raw = vals[f.key];
+    if (prev && (raw ?? "") === (prev[f.key] ?? "")) continue;
     if (raw == null || raw === "") {
       if (prev?.[f.key]) body[f.key] = emptyValue(f);
       continue;

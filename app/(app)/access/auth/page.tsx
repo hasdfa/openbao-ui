@@ -45,8 +45,11 @@ import {
 } from "@/lib/auth-methods";
 
 const ENABLE_TYPES = ["userpass", "approle", "ldap", "jwt", "oidc", "cert", "kubernetes", "radius"];
-const errMsg = (e: unknown) =>
-  e instanceof BaoError ? e.errors.join(", ") : "Something went wrong";
+function errMsg(e: unknown) {
+  if (e instanceof BaoError) return e.errors.join(", ");
+  if (e instanceof Error) return e.message; // e.g. a form field that failed validation
+  return "Something went wrong";
+}
 
 export default function AuthMethodsPage() {
   const methods = useAuthMethods();
@@ -341,12 +344,18 @@ function LdapConfigPane({ mount }: { mount: string }) {
 
 const mountPath = (mount: string) => mount.replace(/\/$/, "");
 
+/** Auth backends store names lowercased, so "Payments" would overwrite "payments". */
+const nameTaken = (names: string[] | undefined, name: string) =>
+  !!names?.some((n) => n.toLowerCase() === name.toLowerCase());
+
+const splitList = (v: string) => v.split(",").map((p) => p.trim()).filter(Boolean);
+
 /** Editing reads the current values, then writes them back: offer it only
- *  where the token may do both (optimistic while the check loads). */
+ *  once OpenBao confirms the token may do both (fail closed while loading). */
 function useCanEdit(paths: string[]) {
   const caps = usePathCaps(paths);
   return (path: string) =>
-    !caps.data || (allows(caps.data[path], ["read"]) && allows(caps.data[path], ["update"]));
+    !!caps.data && allows(caps.data[path], ["read"]) && allows(caps.data[path], ["update"]);
 }
 
 // --- userpass: users ---
@@ -366,21 +375,27 @@ function UserpassConfig({ mount }: { mount: string }) {
   const [password, setPassword] = React.useState("");
   const [policies, setPolicies] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
+  const [initialPolicies, setInitialPolicies] = React.useState("");
   const userPath = (u: string) => `auth/${mountPath(mount)}/users/${u}`;
   const canEdit = useCanEdit((users.data ?? []).map(userPath));
+  // One dialog operation at a time, so a late read or save can't hijack another dialog.
+  const busy = load.isPending || create.isPending;
 
   function openDialog(user: string | null, userPolicies: string) {
     setEditing(user);
     setUsername(user ?? "");
     setPassword("");
     setPolicies(userPolicies);
+    setInitialPolicies(userPolicies);
     setError(null);
     setOpen(true);
   }
 
   function close() {
     setOpen(false);
-    setPassword(""); // don't keep a typed password around after the dialog
+    // Don't keep a typed password around: not in state, not in the mutation's variables.
+    setPassword("");
+    create.reset();
   }
 
   function editUser(u: string) {
@@ -394,7 +409,7 @@ function UserpassConfig({ mount }: { mount: string }) {
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium">Users</h3>
-        <Button size="sm" variant="outline" onClick={() => openDialog(null, "")}>
+        <Button size="sm" variant="outline" onClick={() => openDialog(null, "")} disabled={busy || users.isLoading}>
           <Plus /> Add user
         </Button>
       </div>
@@ -404,7 +419,7 @@ function UserpassConfig({ mount }: { mount: string }) {
             <span className="font-mono">{u}</span>
             <div className="flex items-center gap-1">
               {canEdit(userPath(u)) ? (
-                <Button variant="ghost" size="icon" title="Edit" disabled={load.isPending} onClick={() => { del.reset(); editUser(u); }}>
+                <Button variant="ghost" size="icon" title="Edit" disabled={busy} onClick={() => { del.reset(); editUser(u); }}>
                   <Pencil />
                 </Button>
               ) : null}
@@ -450,7 +465,7 @@ function UserpassConfig({ mount }: { mount: string }) {
               if (!editing && !password) return setError("Password is required");
               // Writing a user is an upsert: a new name is created, an edited
               // one is updated (an empty password keeps the current one).
-              if (!editing && users.data?.includes(name)) {
+              if (!editing && nameTaken(users.data, name)) {
                 setError(`User "${name}" already exists`);
                 return;
               }
@@ -458,7 +473,8 @@ function UserpassConfig({ mount }: { mount: string }) {
                 await create.mutateAsync({
                   username: name,
                   password: editing ? password || undefined : password,
-                  policies: policies ? policies.split(",").map((p) => p.trim()).filter(Boolean) : [],
+                  // an edit sends only what changed, so it can't undo someone else's change
+                  policies: editing && policies === initialPolicies ? undefined : splitList(policies),
                 });
                 close();
               } catch (err) {
@@ -519,13 +535,16 @@ function ApproleConfig({ mount }: { mount: string }) {
   const [policies, setPolicies] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [creds, setCreds] = React.useState<{ role: string; roleId?: string; secretId?: string } | null>(null);
+  const [initialPolicies, setInitialPolicies] = React.useState("");
   const rolePath = (r: string) => `auth/${mountPath(mount)}/role/${r}`;
   const canEdit = useCanEdit((roles.data ?? []).map(rolePath));
+  const busy = load.isPending || create.isPending;
 
   function openDialog(role: string | null, rolePolicies: string) {
     setEditing(role);
     setName(role ?? "");
     setPolicies(rolePolicies);
+    setInitialPolicies(rolePolicies);
     setError(null);
     setOpen(true);
   }
@@ -541,7 +560,7 @@ function ApproleConfig({ mount }: { mount: string }) {
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium">Roles</h3>
-        <Button size="sm" variant="outline" onClick={() => openDialog(null, "")}>
+        <Button size="sm" variant="outline" onClick={() => openDialog(null, "")} disabled={busy || roles.isLoading}>
           <Plus /> Add role
         </Button>
       </div>
@@ -571,7 +590,7 @@ function ApproleConfig({ mount }: { mount: string }) {
                 Generate secret-id
               </Button>
               {canEdit(rolePath(r)) ? (
-                <Button variant="ghost" size="icon" title="Edit" disabled={load.isPending} onClick={() => { del.reset(); editRole(r); }}>
+                <Button variant="ghost" size="icon" title="Edit" disabled={busy} onClick={() => { del.reset(); editRole(r); }}>
                   <Pencil />
                 </Button>
               ) : null}
@@ -630,12 +649,12 @@ function ApproleConfig({ mount }: { mount: string }) {
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              if (!editing && roles.data?.includes(name.trim())) return setError(`Role "${name.trim()}" already exists`);
+              if (!editing && nameTaken(roles.data, name.trim())) return setError(`Role "${name.trim()}" already exists`);
               try {
                 // Settings not shown here are kept by the update.
                 await create.mutateAsync({
                   name: name.trim(),
-                  policies: policies ? policies.split(",").map((p) => p.trim()).filter(Boolean) : [],
+                  policies: editing && policies === initialPolicies ? undefined : splitList(policies),
                 });
                 setOpen(false);
               } catch (err) {
@@ -738,7 +757,15 @@ const REDIRECT_URI_TOKEN = "{redirect_uri}";
 
 type MethodSpec = {
   config: FieldSpec[];
-  roles?: { base: string; label: string; addLabel: string; fields: FieldSpec[] };
+  roles?: {
+    base: string;
+    label: string;
+    addLabel: string;
+    fields: FieldSpec[];
+    /** Settings the backend resets to defaults when an update omits them, so
+     *  an edit resends their current values from the read. */
+    keep?: string[];
+  };
 };
 
 const ROLE = {
@@ -775,6 +802,7 @@ const FIELD_SPECS: Record<string, MethodSpec> = {
         { key: "allowed_redirect_uris", label: "Allowed redirect URIs", kind: "list" },
         { key: "role_type", label: "Role type", placeholder: "oidc or jwt" },
       ],
+      keep: ["role_type", "callback_mode", "oidc_disable_confirmation"],
     },
   },
   kubernetes: {
@@ -790,6 +818,7 @@ const FIELD_SPECS: Record<string, MethodSpec> = {
         { key: "bound_service_account_namespaces", label: "Namespaces", kind: "list", placeholder: "default" },
         { key: "token_policies", label: "Token policies", kind: "list", placeholder: "default" },
       ],
+      keep: ["bound_service_account_namespace_selector"],
     },
   },
   cert: {
@@ -938,8 +967,10 @@ function RolesPanel({
   const [name, setName] = React.useState("");
   const [vals, setVals] = React.useState<Record<string, string>>({});
   const [initial, setInitial] = React.useState<Record<string, string>>({});
+  const [kept, setKept] = React.useState<Record<string, unknown>>({});
   const [error, setError] = React.useState<string | null>(null);
   const canEdit = useCanEdit((roles.data ?? []).map((r) => `auth/${mountPath(mount)}/${spec.base}/${r}`));
+  const busy = load.isPending || create.isPending;
 
   function addRole() {
     // Prefer the OPENBAO_UI_PUBLIC_URL override so a manually-created
@@ -967,6 +998,7 @@ function RolesPanel({
         setName(r);
         setVals(values);
         setInitial(values);
+        setKept(Object.fromEntries((spec.keep ?? []).filter((k) => data?.[k] != null).map((k) => [k, data[k]])));
         setError(null);
         setOpen(true);
       })
@@ -977,7 +1009,7 @@ function RolesPanel({
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium">{spec.label}</h3>
-        <Button size="sm" variant="outline" onClick={addRole}>
+        <Button size="sm" variant="outline" onClick={addRole} disabled={busy || roles.isLoading}>
           <Plus /> {spec.addLabel}
         </Button>
       </div>
@@ -987,7 +1019,7 @@ function RolesPanel({
             <span className="font-mono">{r}</span>
             <div className="flex items-center gap-1">
               {canEdit(`auth/${mountPath(mount)}/${spec.base}/${r}`) ? (
-                <Button variant="ghost" size="icon" title="Edit" disabled={load.isPending} onClick={() => { del.reset(); editRole(r); }}>
+                <Button variant="ghost" size="icon" title="Edit" disabled={busy} onClick={() => { del.reset(); editRole(r); }}>
                   <Pencil />
                 </Button>
               ) : null}
@@ -1030,12 +1062,14 @@ function RolesPanel({
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              if (!editing && roles.data?.includes(name.trim())) return setError(`"${name.trim()}" already exists`);
+              if (!editing && nameTaken(roles.data, name.trim())) return setError(`"${name.trim()}" already exists`);
               try {
                 // Fields not shown here are kept by the update.
                 await create.mutateAsync({
                   name: name.trim(),
-                  body: buildBody(spec.fields, vals, editing ? initial : undefined),
+                  body: editing
+                    ? { ...kept, ...buildBody(spec.fields, vals, initial) }
+                    : buildBody(spec.fields, vals),
                 });
                 setOpen(false);
               } catch (err) {

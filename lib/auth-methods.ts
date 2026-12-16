@@ -93,13 +93,14 @@ export function useCreateUserpassUser(mount: string) {
   const { namespace } = useNamespace();
   return useMutation({
     meta: { success: "User saved", silentError: true },
+    gcTime: 0, // the variables hold a password: drop them as soon as the dialog lets go
     mutationFn: async (vars: { username: string; password?: string; policies?: string[] }) =>
       baoFetch({
         path: `auth/${m(mount)}/users/${vars.username}`,
         method: "POST",
         namespace,
-        // userpass updates merge: without a password the current one is kept.
-        body: { password: vars.password || undefined, token_policies: vars.policies ?? [] },
+        // userpass updates merge: an omitted password or policy list is kept.
+        body: { password: vars.password || undefined, token_policies: vars.policies },
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["userpass-users", namespace, m(mount)] }),
   });
@@ -165,7 +166,8 @@ export function useCreateApproleRole(mount: string) {
         path: `auth/${m(mount)}/role/${vars.name}`,
         method: "POST",
         namespace,
-        body: { token_policies: vars.policies ?? [], token_ttl: vars.ttl || undefined },
+        // approle updates merge: an omitted policy list is kept.
+        body: { token_policies: vars.policies, token_ttl: vars.ttl || undefined },
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["approle-roles", namespace, m(mount)] }),
   });
