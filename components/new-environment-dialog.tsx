@@ -37,8 +37,17 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!/^[a-zA-Z0-9._-]+$/.test(mount)) {
-      setError(`${raw ? "Mount path" : "Name"} is required (letters, numbers, _ . - — no slashes)`);
+    const segment = /^[a-zA-Z0-9._-]+$/;
+    // Raw mode takes any mount path OpenBao does, nested ones included.
+    const valid = raw
+      ? mount.split("/").every((s) => segment.test(s) && s !== "." && s !== "..")
+      : segment.test(mount);
+    if (!valid) {
+      setError(
+        raw
+          ? "Mount path is required (letters, numbers, _ . - in each segment)"
+          : "Name is required (letters, numbers, _ . - — no slashes)",
+      );
       return;
     }
     try {

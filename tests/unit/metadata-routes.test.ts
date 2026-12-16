@@ -25,7 +25,7 @@ const request = (namespace = "team", method = "GET") => new NextRequest("http://
 });
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.unstubAllEnvs();
+  vi.stubEnv("OPENBAO_UI_INVASIVE_MODE", "managed");
   mocks.token.mockResolvedValue("token");
   mocks.lookup.mockResolvedValue({ data: { namespace_path: "team/" } });
   mocks.capabilities.mockRejectedValue(new OpenBaoRequestError(403, ["denied"]));

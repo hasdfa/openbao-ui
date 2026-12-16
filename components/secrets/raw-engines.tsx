@@ -11,7 +11,7 @@ import { SUPPORTED, destinationFor, engineMeta, isKv } from "@/components/secret
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCan } from "@/lib/acl";
+import { allows, useCan, usePathCaps } from "@/lib/acl";
 import { useDisableSecretEngine, useMounts } from "@/lib/kv";
 
 /** Raw mode: every mount by its real path, with no project or environment reading of it. */
@@ -23,10 +23,13 @@ export function RawEngines() {
   const [disabling, setDisabling] = React.useState<string | null>(null);
   const [disableError, setDisableError] = React.useState<string | null>(null);
 
-  const canManage =
+  const canEnable =
     can("sys/mounts/_ui_probe", ["create", "update", "sudo"]) ||
     can("sys/mounts", ["create", "update", "sudo"]);
   const engines = Object.entries(mounts ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  // Disabling needs delete on that mount's own path, which a scoped policy may grant or withhold.
+  const mountPath = (path: string) => `sys/mounts/${path.replace(/\/$/, "")}`;
+  const mountCaps = usePathCaps(engines.filter(([, info]) => isKv(info.type)).map(([path]) => mountPath(path)));
   const disablingName = disabling?.replace(/\/$/, "");
 
   async function confirmDisable() {
@@ -54,7 +57,7 @@ export function RawEngines() {
             <Link href="/secrets/compare" className={buttonVariants({ variant: "ghost", size: "sm" })}>
               <GitCompare /> Compare
             </Link>
-            {canManage ? (
+            {canEnable ? (
               <Button size="sm" onClick={() => setEnabling(true)}>
                 <Plus /> Enable KV engine
               </Button>
@@ -110,7 +113,7 @@ export function RawEngines() {
                   <div className="min-w-0 flex-1 opacity-60">{row}</div>
                 )}
                 {/* Same reach as managed mode: only KV engines can be disabled from here. */}
-                {canManage && isKv(info.type) ? (
+                {isKv(info.type) && allows(mountCaps.data?.[mountPath(path)], ["delete"]) ? (
                   <Button
                     type="button"
                     variant="ghost"

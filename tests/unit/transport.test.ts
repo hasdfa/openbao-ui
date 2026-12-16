@@ -77,6 +77,7 @@ describe("public origin", () => {
 
 describe("invasive mode", () => {
   it("defaults to managed and rejects unknown values", () => {
+    vi.stubEnv("OPENBAO_UI_INVASIVE_MODE", undefined);
     expect(invasiveMode()).toBe("managed");
     vi.stubEnv("OPENBAO_UI_INVASIVE_MODE", "raw");
     expect(invasiveMode()).toBe("raw");
