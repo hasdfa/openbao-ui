@@ -8,8 +8,9 @@ export type GuideAuth = "token" | "approle";
 
 export type GuideOptions = {
   addr: string; // e.g. https://bao.example.com  (the /v1 API lives under here)
-  mount: string; // KV v2 mount, e.g. "secret"
+  mount: string; // KV mount, e.g. "secret"
   path: string; // secret path within the mount, e.g. "app/config"
+  v2: boolean; // mount is KV v2 (options.version === "2")
   auth: GuideAuth;
   namespace?: string;
 };
@@ -34,7 +35,7 @@ export function cliEnvironment(addr: string, namespace?: string) {
  * policy, an AppRole bound to it, and the role_id / secret_id the app logs in
  * with. The consumption side is covered by buildSnippets(auth: "approle").
  */
-export function buildAppRoleSetup(opts: { mount: string; path: string; role?: string }): string {
+export function buildAppRoleSetup(opts: { mount: string; path: string; v2: boolean; role?: string }): string {
   const mount = clean(opts.mount) || "secret";
   const path = clean(opts.path) || "app/config";
   const role =
@@ -43,12 +44,12 @@ export function buildAppRoleSetup(opts: { mount: string; path: string; role?: st
 
 # 1) A policy granting read on just this secret (least privilege):
 bao policy write ${role}-read - <<'EOF'
-path ${hclString(`${mount}/data/${path}`)} {
+path ${hclString(opts.v2 ? `${mount}/data/${path}` : `${mount}/${path}`)} {
   capabilities = ["read"]
-}
+}${opts.v2 ? `
 path ${hclString(`${mount}/metadata/${path}`)} {
   capabilities = ["read"]
-}
+}` : ""}
 EOF
 
 # 2) Enable the AppRole auth method (no-op if already enabled):
@@ -71,11 +72,12 @@ export function buildSnippets(opts: GuideOptions): Snippet[] {
   const addr = opts.addr.replace(/\/+$/, "") || "https://openbao.example.com";
   const mount = clean(opts.mount) || "secret";
   const path = clean(opts.path) || "app/config";
-  const dataPath = `${mount}/data/${path}`;
-  const namespace = opts.namespace;
+  const { v2, namespace } = opts;
+  const readPath = v2 ? `${mount}/data/${path}` : `${mount}/${path}`;
+  const dataSuffix = v2 ? ".data" : "";
   const env = cliEnvironment(addr, namespace);
   const namespaceHeader = namespace ? ' -H "X-Vault-Namespace: $BAO_NAMESPACE"' : "";
-  const urlPath = dataPath.split("/").map(encodeURIComponent).join("/");
+  const urlPath = readPath.split("/").map(encodeURIComponent).join("/");
   const approle = opts.auth === "approle";
 
   const cliAuth = approle
@@ -105,7 +107,7 @@ BAO_TOKEN=$(curl -s${namespaceHeader} --request POST \\
 ${curlAuth}
 
 curl -s${namespaceHeader} -H "X-Vault-Token: $BAO_TOKEN" \\
-  "$BAO_ADDR/v1/${urlPath}" | jq '.data.data'`;
+  "$BAO_ADDR/v1/${urlPath}" | jq '.data${dataSuffix}'`;
 
   const goAuth = approle
     ? `	// AppRole login (self-contained; no extra packages)
@@ -136,7 +138,7 @@ func main() {
 	if err != nil { log.Fatal(err) }
 ${namespace ? `\tclient.SetNamespace(${JSON.stringify(namespace)})\n` : ""}${goAuth}
 
-	s, err := client.KVv2(${JSON.stringify(mount)}).Get(ctx, ${JSON.stringify(path)})
+	s, err := client.${v2 ? "KVv2" : "KVv1"}(${JSON.stringify(mount)}).Get(ctx, ${JSON.stringify(path)})
 	if err != nil { log.Fatal(err) }
 	fmt.Printf("%v\\n", s.Data)
 }`;
@@ -151,10 +153,10 @@ import hvac  # the Vault/OpenBao Python client
 client = hvac.Client(url=${JSON.stringify(addr)}${namespace ? `, namespace=${JSON.stringify(namespace)}` : ""})
 ${pyAuth}
 
-resp = client.secrets.kv.v2.read_secret_version(
+resp = client.secrets.kv.${v2 ? "v2.read_secret_version" : "v1.read_secret"}(
     mount_point=${JSON.stringify(mount)}, path=${JSON.stringify(path)}
 )
-print(resp["data"]["data"])`;
+print(resp["data"]${v2 ? '["data"]' : ""})`;
 
   const nodeAuth = approle
     ? `await fetch(\`\${ADDR}/v1/auth/approle/login\`, {
@@ -170,7 +172,7 @@ const res = await fetch(\`\${ADDR}/v1/${urlPath}\`, {
   headers: { ${namespace ? `"X-Vault-Namespace": ${JSON.stringify(namespace)}, ` : ""}"X-Vault-Token": token },
 });
 const { data } = await res.json();
-console.log(data.data);`;
+console.log(data${dataSuffix});`;
 
   const agent = `# openbao-agent.hcl — render the secret to a file, auto-renewed
 vault { address = ${hclString(addr)} }
@@ -189,8 +191,8 @@ auto_auth {
 template {
   destination = "/etc/app/config.env"
   contents    = <<-EOT
-    {{- with secret ${hclString(dataPath)} }}
-    {{- range $k, $v := .Data.data }}
+    {{- with secret ${hclString(readPath)} }}
+    {{- range $k, $v := .Data${dataSuffix} }}
     {{ $k }}={{ $v }}
     {{- end }}
     {{- end }}
