@@ -820,9 +820,24 @@ test("login customization: branding + method discovery", async ({ page }) => {
 
   // brand the login page via Settings → Login Page
   await page.goto("/ui2/settings/login");
-  await page.getByPlaceholder("Sign in to OpenBao").fill("Acme Vault");
+  const title = page.getByPlaceholder("Sign in to OpenBao");
+  const defaultMethod = page.getByPlaceholder("oidc");
+  await title.fill("Acme Vault");
+  await defaultMethod.fill("oidc");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(title).toHaveValue("Acme Vault");
+  await expect(defaultMethod).toHaveValue("oidc");
+
+  await defaultMethod.clear();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(title).toHaveValue("Acme Vault");
+  await expect(defaultMethod).toHaveValue("");
 
   // the login page reflects branding + discovered method, token tucked away
   await page.goto("/ui2/login");

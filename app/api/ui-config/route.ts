@@ -28,6 +28,7 @@ import { requireOperator } from "@/lib/ui-admin";
  *                             root namespace regardless of the caller's current
  *                             namespace — a child-namespace operator must not be
  *                             able to change server-wide login branding.
+ *                             Omitted keys are kept. Explicit null clears a key.
  *
  * Phase 1 establishes the route + store; Phase 2 (login customization) fills in
  * branding/default-method/ordering on top of it.
@@ -135,7 +136,10 @@ export async function PUT(req: NextRequest) {
   }
 
   return metadataResponse(() => {
-    const merged = { ...getConfig<UiConfig>(CONFIG_KEY), ...body };
+    const merged: UiConfig = { ...getConfig<UiConfig>(CONFIG_KEY), ...body };
+    for (const [key, value] of Object.entries(body)) {
+      if (value === null) delete merged[key];
+    }
     setConfig(CONFIG_KEY, merged);
     return { config: merged };
   });

@@ -62,7 +62,7 @@ export default function LoginSettingsPage() {
                 logoUrl: logoUrl.trim() || undefined,
                 accent: accent.trim() || undefined,
               },
-              defaultLoginMethod: defaultMethod.trim() || undefined,
+              defaultLoginMethod: defaultMethod.trim() || null,
             });
             setSaved(true);
           }}
