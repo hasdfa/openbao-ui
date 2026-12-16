@@ -1,0 +1,97 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const TOKEN = process.env.E2E_TOKEN ?? "root";
+const HCL = `path "sys/policies/acl" { capabilities = ["list"] }
+path "sys/internal/ui/resultant-acl" { capabilities = ["read"] }`;
+
+/** Calls the app's proxy from the page, which alone sends the Secure session cookie. */
+async function api(page: Page, method: "GET" | "POST" | "DELETE", path: string, body?: object, ns = "") {
+  return page.evaluate(async ({ method, path, body, ns }) => {
+    const res = await fetch(`/ui2/api/${path}`, {
+      method,
+      headers: { "content-type": "application/json", ...(ns ? { "x-vault-namespace": ns } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    return { status: res.status, json: text ? JSON.parse(text) : null };
+  }, { method, path, body, ns });
+}
+
+async function ok(page: Page, method: "POST" | "DELETE", path: string, body?: object, ns = "") {
+  const res = await api(page, method, path, body, ns);
+  if (res.status >= 300) throw new Error(`${method} ${path} returned ${res.status}`);
+  return res.json;
+}
+
+const rootLogin = (page: Page) => ok(page, "POST", "auth/login", { method: "token", token: TOKEN });
+
+// Filled in as each object is created, so cleanup removes only what exists.
+let created: { ns?: string; policy?: string; token?: string } = {};
+
+test.afterEach(async ({ page }) => {
+  const { ns, policy, token } = created;
+  created = {};
+  if (!ns && !policy && !token) return;
+  const errors: string[] = [];
+  const attempt = async (fn: () => Promise<unknown>) => {
+    try { await fn(); } catch (e) { errors.push(String(e)); }
+  };
+  await page.goto("/ui2/login");
+  await rootLogin(page);
+  if (token) await attempt(() => ok(page, "POST", "bao/auth/token/revoke", { token }));
+  if (policy) await attempt(async () => {
+    const res = await api(page, "DELETE", `bao/sys/policies/acl/${policy}`);
+    if (res.status >= 300 && res.status !== 404) throw new Error(`DELETE policy ${policy} returned ${res.status}`);
+  });
+  if (ns) await attempt(async () => {
+    await ok(page, "DELETE", `bao/sys/namespaces/${ns}`);
+    // Namespace deletion is asynchronous on the pinned OpenBao.
+    await expect.poll(async () => (await api(page, "GET", `bao/sys/namespaces/${ns}`)).status, { timeout: 15_000 }).toBe(404);
+  });
+  if (errors.length) throw new Error(`cleanup failed: ${errors.join("; ")}`);
+});
+
+test("capability-gated navigation follows child-namespace grants", async ({ page }) => {
+  const ts = Date.now();
+  const ns = `acl-nav-${ts}`;
+  const rootPolicy = `aclnav-${ts}`;
+
+  await page.goto("/ui2/login");
+  await rootLogin(page);
+  await ok(page, "POST", `bao/sys/namespaces/${ns}`, {});
+  created.ns = ns;
+  await ok(page, "POST", "bao/sys/policies/acl/aclnav", { policy: HCL }, ns);
+  const child: string = (await ok(page, "POST", "bao/auth/token/create", { policies: ["aclnav"], ttl: "10m" }, ns)).auth.client_token;
+  await ok(page, "POST", `bao/sys/policies/acl/${rootPolicy}`, { policy: HCL });
+  created.policy = rootPolicy;
+  const control: string = (await ok(page, "POST", "bao/auth/token/create", { policies: [rootPolicy], ttl: "10m" })).auth.client_token;
+  created.token = control;
+
+  for (const { token, namespace } of [{ token: control, namespace: "" }, { token: child, namespace: ns }]) {
+    await ok(page, "POST", "auth/logout");
+    await page.goto("/ui2/login");
+    if (namespace) {
+      await page.getByRole("button", { name: "Choose a namespace…" }).click();
+      await page.getByLabel("Namespace", { exact: true }).fill(namespace);
+    }
+    await page.fill("#token", token);
+    const acl = page.waitForResponse(async (res) =>
+      res.url().includes("/sys/internal/ui/resultant-acl") &&
+      ((await res.request().headerValue("x-vault-namespace")) ?? "") === namespace);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    expect((await acl).status()).toBe(200);
+
+    // The gate is optimistic while the ACL loads: Operations (sys/audit, not granted)
+    // disappearing proves the real ACL is applied before the Access link is checked.
+    const sidebar = page.locator("aside");
+    await expect(sidebar.getByRole("link", { name: "Overview" })).toBeVisible();
+    await expect(sidebar.getByRole("link", { name: "Operations" })).toHaveCount(0);
+    const access = sidebar.getByRole("link", { name: "Access", exact: true });
+    await expect(access).toHaveAttribute("href", /\/ui2\/access$/);
+
+    await access.click();
+    await expect(page.getByRole("heading", { name: "Access" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Auth Methods", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Policies", exact: true })).toBeVisible();
+  }
+});
