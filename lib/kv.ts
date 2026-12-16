@@ -10,6 +10,7 @@ import {
 import { allows, pathCapsQuery } from "@/lib/acl";
 import { BaoError, baoFetch } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
+import { useTransport } from "@/lib/transport-context";
 
 // --- response shapes (subset we use) ---
 
@@ -88,8 +89,9 @@ export function useMounts() {
 export function useEnableSecretEngine() {
   const qc = useQueryClient();
   const { namespace } = useNamespace();
+  const { raw } = useTransport();
   return useMutation({
-    meta: { success: "Environment created", silentError: true },
+    meta: { success: raw ? "KV engine enabled" : "Environment created", silentError: true },
     mutationFn: async (vars: { path: string; description?: string; version?: "1" | "2" }) =>
       baoFetch({
         path: `sys/mounts/${stripSlash(vars.path)}`,
@@ -112,8 +114,9 @@ export function useEnableSecretEngine() {
 export function useDisableSecretEngine() {
   const qc = useQueryClient();
   const { namespace } = useNamespace();
+  const { raw } = useTransport();
   return useMutation({
-    meta: { success: "Environment disabled", silentError: true },
+    meta: { success: raw ? "KV engine disabled" : "Environment disabled", silentError: true },
     mutationFn: async (path: string) =>
       baoFetch({
         path: `sys/mounts/${stripSlash(path)}`,

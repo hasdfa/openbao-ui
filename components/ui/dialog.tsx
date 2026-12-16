@@ -107,9 +107,11 @@ export function Dialog({
 
   return (
     <DialogContext.Provider value={{ titleId, close }}>
+      {/* fill-mode-forwards holds the faded-out frame until unmount; without it the
+          exit snaps back to full opacity for a frame before React removes the node. */}
       <div
         data-state={leaving ? "closed" : "open"}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-sm duration-150 ease-out animate-in fade-in-0 data-[state=closed]:duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-sm duration-150 ease-out animate-in fade-in-0 data-[state=closed]:duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:fill-mode-forwards"
         // Only a press that starts and ends on the backdrop dismisses: dragging a
         // text selection out of an input must not throw the form away.
         onMouseDown={(e) => (pressedOverlay.current = e.target === e.currentTarget)}
@@ -128,7 +130,7 @@ export function Dialog({
           onAnimationEnd={onExitEnd}
           onKeyDown={trapDialogTab}
           className={cn(
-            "w-full max-w-lg rounded-2xl border bg-card p-6 shadow-xl outline-none duration-200 ease-out animate-in fade-in-0 zoom-in-95 data-[state=closed]:duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-98",
+            "w-full max-w-lg rounded-2xl border bg-card p-6 shadow-xl outline-none duration-200 ease-out animate-in fade-in-0 zoom-in-95 data-[state=closed]:duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-98 data-[state=closed]:fill-mode-forwards",
             className,
           )}
         >

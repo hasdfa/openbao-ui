@@ -3,6 +3,7 @@
 import { PageHeader } from "@/components/page-header";
 import { SectionTabs } from "@/components/section-tabs";
 import { useCan } from "@/lib/acl";
+import { useTransport } from "@/lib/transport-context";
 
 export default function AccessLayout({
   children,
@@ -10,12 +11,13 @@ export default function AccessLayout({
   children: React.ReactNode;
 }) {
   const can = useCan();
+  const { raw } = useTransport();
 
   const TABS = [
     { href: "/access", label: "Policies", show: can("sys/policies/acl") },
     { href: "/access/auth", label: "Auth Methods", show: can("sys/auth") },
-    { href: "/access/project-credentials", label: "Project credentials", show: can("sys/auth") },
-    { href: "/access/team", label: "Team", show: can("identity/group/id") },
+    { href: "/access/project-credentials", label: "Project credentials", show: !raw && can("sys/auth") },
+    { href: "/access/team", label: "Team", show: !raw && can("identity/group/id") },
     { href: "/access/identity", label: "Identity", show: can("identity/entity/id") },
     { href: "/access/mfa", label: "MFA", show: can("identity/mfa/method/totp") },
     { href: "/access/capabilities", label: "Capabilities", show: true },

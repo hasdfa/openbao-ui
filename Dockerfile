@@ -57,7 +57,9 @@ EXPOSE 3000
 
 # UI only, for an existing OpenBao: `--target ui`, then set OPENBAO_ADDR.
 FROM runtime-base AS ui
-ENV UI_DB_PATH=/data/ui.db
+# raw: an existing OpenBao is shown as it is. Set managed for the UI's own conventions.
+ENV UI_DB_PATH=/data/ui.db \
+    OPENBAO_UI_INVASIVE_MODE=raw
 RUN mkdir -p /data \
   && addgroup -S -g 10001 openbao-ui && adduser -S -u 10001 -G openbao-ui openbao-ui \
   && chown openbao-ui:openbao-ui /data
