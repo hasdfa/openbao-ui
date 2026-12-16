@@ -33,8 +33,15 @@ test("raw mode shows engines as they are and drops the managed features", async 
   await page.getByRole("button", { name: "Enable engine" }).click();
   await expect(page.getByText("cannot end in /tune")).toBeVisible();
   await page.getByPlaceholder("secret", { exact: true }).fill(mount);
+  // A description goes to the mount itself; raw mode must not also store a UI label.
+  await page.getByPlaceholder("What this engine holds").fill("raw mode e2e");
+  const labelWrites: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PUT" && new URL(r.url()).pathname === "/ui2/api/labels") labelWrites.push(r.url());
+  });
   await page.getByRole("button", { name: "Enable engine" }).click();
   await expect(page.getByText("KV engine enabled")).toBeVisible();
+  expect(labelWrites).toEqual([]);
   // The browser must list the nested mount itself, not treat `team` as the mount.
   const listed = page.waitForRequest((r) => new URL(r.url()).pathname === `/ui2/api/bao/${mount}/metadata/`);
   await page.locator(`a[href="/ui2/secrets/${mount}"]`).click();
