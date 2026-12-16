@@ -5,6 +5,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useTransport } from "@/lib/transport-context";
 import { useUiConfig, useSetUiConfig } from "@/lib/ui-config";
 
 // Login-page customization, stored in the BFF UI-config store and read by the
@@ -12,6 +13,7 @@ import { useUiConfig, useSetUiConfig } from "@/lib/ui-config";
 export default function LoginSettingsPage() {
   const { data: cfg, isLoading, error, refetch } = useUiConfig();
   const save = useSetUiConfig();
+  const { raw } = useTransport();
 
   const [title, setTitle] = React.useState("");
   const [subtitle, setSubtitle] = React.useState("");
@@ -35,7 +37,7 @@ export default function LoginSettingsPage() {
       <p className="mb-5 text-sm text-muted-foreground">
         Brand the sign-in screen and choose the default method. The login page
         lists any auth method tuned with <span className="font-mono">listing_visibility=unauth</span>{" "}
-        (see Access → Auth Methods, or run the Google sign-in setup).
+        (see Access → Auth Methods{raw ? "" : ", or run the Google sign-in setup"}).
       </p>
 
       {isLoading ? (

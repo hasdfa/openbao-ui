@@ -36,7 +36,7 @@ test("raw mode shows engines as they are and drops the managed features", async 
   await page.getByRole("button", { name: "Enable engine" }).click();
   await expect(page.getByText("KV engine enabled")).toBeVisible();
   // The browser must list the nested mount itself, not treat `team` as the mount.
-  const listed = page.waitForRequest((r) => r.url().includes(`/api/bao/${mount}/metadata`));
+  const listed = page.waitForRequest((r) => new URL(r.url()).pathname === `/ui2/api/bao/${mount}/metadata/`);
   await page.locator(`a[href="/ui2/secrets/${mount}"]`).click();
   await listed;
   await expect(page.getByRole("button", { name: "New secret" })).toBeVisible();
@@ -57,6 +57,12 @@ test("raw mode shows engines as they are and drops the managed features", async 
   }
   await page.goto("/ui2/guides");
   await expect(page.getByRole("heading", { name: "Integration guides" })).toBeVisible();
+  await page.getByRole("button", { name: "AppRole", exact: true }).click();
+  await expect(page.getByText("1. Create the app identity")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create it for me" })).toHaveCount(0);
+  await page.goto("/ui2/access/auth");
+  await expect(page.getByRole("button", { name: "Enable method" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Set up Google sign-in" })).toHaveCount(0);
   // Nothing left on screen in raw mode may still ask for managed data.
   await page.waitForLoadState("networkidle");
   expect(managedCalls).toEqual([]);

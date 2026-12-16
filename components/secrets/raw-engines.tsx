@@ -11,28 +11,17 @@ import { SUPPORTED, destinationFor, engineMeta, isKv } from "@/components/secret
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { allows, useCan, usePathCaps, useResultantAcl } from "@/lib/acl";
+import { allows, usePathCaps } from "@/lib/acl";
 import { useDisableSecretEngine, useMounts } from "@/lib/kv";
 
 /** Raw mode: every mount by its real path, with no project or environment reading of it. */
 export function RawEngines() {
   const { data: mounts, isLoading, isError } = useMounts();
-  const can = useCan();
   const disable = useDisableSecretEngine();
   const [enabling, setEnabling] = React.useState(false);
   const [disabling, setDisabling] = React.useState<string | null>(null);
   const [disableError, setDisableError] = React.useState<string | null>(null);
 
-  const acl = useResultantAcl().data;
-  // A policy may grant mounts only under a prefix such as sys/mounts/team/*. Offer
-  // the dialog then too; OpenBao decides on the path that is actually entered.
-  const scopedEnable = Object.entries({ ...acl?.exact, ...acl?.glob }).some(
-    ([path, caps]) => path.startsWith("sys/mounts/") && allows(caps, ["create", "update", "sudo"]),
-  );
-  const canEnable =
-    scopedEnable ||
-    can("sys/mounts/_ui_probe", ["create", "update", "sudo"]) ||
-    can("sys/mounts", ["create", "update", "sudo"]);
   const engines = Object.entries(mounts ?? {}).sort(([a], [b]) => a.localeCompare(b));
   // Disabling needs delete on that mount's own path, which a scoped policy may grant or withhold.
   const mountPath = (path: string) => `sys/mounts/${path.replace(/\/$/, "")}`;
@@ -64,11 +53,11 @@ export function RawEngines() {
             <Link href="/secrets/compare" className={buttonVariants({ variant: "ghost", size: "sm" })}>
               <GitCompare /> Compare
             </Link>
-            {canEnable ? (
-              <Button size="sm" onClick={() => setEnabling(true)}>
-                <Plus /> Enable KV engine
-              </Button>
-            ) : null}
+            {/* Always offered: no ACL summary tells whether some mount path is allowed
+                (prefix and + rules, child namespaces). OpenBao answers for the path entered. */}
+            <Button size="sm" onClick={() => setEnabling(true)}>
+              <Plus /> Enable KV engine
+            </Button>
           </>
         }
       />
