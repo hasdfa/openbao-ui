@@ -14,13 +14,28 @@ export type FieldSpec = {
   default?: string;
 };
 
+function emptyValue(f: FieldSpec): unknown {
+  if (f.kind === "list") return [];
+  if (f.kind === "json") return {};
+  return "";
+}
+
 /** Turn form values into an OpenBao write body. Empty fields are skipped so a
- *  create leaves backend defaults instead of writing empty values. */
-export function buildBody(fields: FieldSpec[], vals: Record<string, string>) {
+ *  create leaves backend defaults instead of writing empty values. When
+ *  editing, pass the prefilled `prev` values: a field the user cleared is sent
+ *  empty, because OpenBao keeps any field an update omits. */
+export function buildBody(
+  fields: FieldSpec[],
+  vals: Record<string, string>,
+  prev?: Record<string, string>,
+) {
   const body: Record<string, unknown> = {};
   for (const f of fields) {
     const raw = vals[f.key];
-    if (raw == null || raw === "") continue;
+    if (raw == null || raw === "") {
+      if (prev?.[f.key]) body[f.key] = emptyValue(f);
+      continue;
+    }
     if (f.kind === "list") {
       body[f.key] = raw.split(",").map((s) => s.trim()).filter(Boolean);
       continue;

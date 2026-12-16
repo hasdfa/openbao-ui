@@ -32,6 +32,18 @@ describe("buildBody", () => {
     expect(buildBody(fields, {})).toEqual({});
   });
 
+  it("sends cleared fields empty when editing, so the update does not keep them", () => {
+    const prev = { token_policies: "a, b", user_claim: "sub", bound_claims: '{"a":1}', certificate: "PEM" };
+    expect(buildBody(fields, { user_claim: "sub" }, prev)).toEqual({
+      token_policies: [],
+      user_claim: "sub",
+      bound_claims: {},
+      certificate: "",
+    });
+    // fields that were blank before stay out of the body
+    expect(buildBody(fields, {}, { user_claim: "" })).toEqual({});
+  });
+
   it("rejects invalid and non-object JSON", () => {
     expect(() => buildBody([fields[2]], { bound_claims: "{nope" })).toThrow(
       "Bound claims must be valid JSON",
