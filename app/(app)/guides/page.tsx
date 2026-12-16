@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNamespace } from "@/lib/namespace";
 import { cliEnvironment, buildAppRoleSetup, buildSnippets, type GuideAuth } from "@/lib/guides";
-import { useMounts } from "@/lib/kv";
+import { useKvIsV2, useMounts } from "@/lib/kv";
 import { labelKey, useLabels } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 
@@ -35,19 +35,14 @@ export default function GuidesPage() {
   const [path, setPath] = React.useState("app/config");
   const [auth, setAuth] = React.useState<GuideAuth>("token");
 
-  React.useEffect(() => {
-    if (!mount && envs.length) setMount(envs[0]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mounts]);
+  const selected = envs.includes(mount) ? mount : envs[0] ?? "secret";
+  const v2 = useKvIsV2(selected) !== false;
 
   const { namespace } = useNamespace();
   const addr = useIntegrationOrigin();
-  const snippets = React.useMemo(
-    () => addr ? buildSnippets({ addr, mount: mount || "secret", path, auth, namespace }) : [],
-    [addr, mount, path, auth, namespace],
-  );
+  const snippets = addr ? buildSnippets({ addr, mount: selected, v2, path, auth, namespace }) : [];
 
-  const setup = `${cliEnvironment(addr ?? "", namespace)}\n\n${buildAppRoleSetup({ mount: mount || "secret", path })}`;
+  const setup = `${cliEnvironment(addr ?? "", namespace)}\n\n${buildAppRoleSetup({ mount: selected, v2, path })}`;
   const envName = (m: string) => labels?.[labelKey("environment", `${m}/`)]?.label || m;
 
   return (
@@ -80,7 +75,7 @@ export default function GuidesPage() {
                 <FieldLabel htmlFor="guide-env">Environment</FieldLabel>
                 <select
                   id="guide-env"
-                  value={mount}
+                  value={selected}
                   onChange={(e) => setMount(e.target.value)}
                   className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
