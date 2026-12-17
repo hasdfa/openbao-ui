@@ -81,3 +81,90 @@ test("raw mode shows engines as they are and drops the managed features", async 
   );
   expect(statuses).toEqual(apis.map(() => 404));
 });
+
+test("raw mode: Enable KV engine checks the typed path", async ({ page }) => {
+  test.setTimeout(90_000); // two sign-ins and three debounced checks
+  const id = Date.now();
+  const user = `rawop${id}`;
+  const password = `pw-${id}`;
+  // As the signed-in user, through the BFF (the session cookie only goes with browser requests).
+  const bao = (method: string, path: string, body?: unknown) =>
+    page.evaluate(
+      async ([m, p, b]) =>
+        (await fetch(`/ui2/api/bao/${p}`, { method: m, headers: { "Content-Type": "application/json" }, body: b ?? undefined })).status,
+      [method, path, body === undefined ? null : JSON.stringify(body)] as const,
+    );
+  const signInRoot = async () => {
+    await page.context().clearCookies();
+    await page.goto("/ui2/login");
+    await page.fill("#token", TOKEN);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  };
+  const isCaps = (r: { url(): string; method(): string }) =>
+    r.method() === "POST" && new URL(r.url()).pathname === "/ui2/api/bao/sys/capabilities-self";
+
+  await signInRoot();
+  const userpass = await bao("POST", "sys/auth/userpass", { type: "userpass" });
+  expect([204, 400]).toContain(userpass); // 400: already enabled
+  try {
+    expect(
+      await bao("POST", `sys/policies/acl/${user}`, {
+        policy:
+          `path "sys/mounts" { capabilities = ["read"] }\n` +
+          `path "sys/internal/ui/mounts" { capabilities = ["read"] }\n` +
+          `path "sys/internal/ui/mounts/*" { capabilities = ["read"] }\n` +
+          `path "sys/mounts/team${id}/*" { capabilities = ["update"] }\n`,
+      }),
+    ).toBe(204);
+    expect(await bao("POST", `auth/userpass/users/${user}`, { password, token_policies: user })).toBe(204);
+
+    await page.context().clearCookies();
+    await page.goto("/ui2/login");
+    await page.selectOption("#method", "userpass");
+    await page.fill("#username", user);
+    await page.fill("#password", password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+    await page.goto("/ui2/secrets");
+    await page.getByRole("button", { name: "Enable KV engine" }).click();
+    const dialog = page.getByRole("dialog");
+    const input = dialog.getByPlaceholder("secret", { exact: true });
+    const submit = dialog.getByRole("button", { name: "Enable engine" });
+
+    let caps = page.waitForResponse((r) => isCaps(r.request()) && r.request().postDataJSON()?.paths?.includes(`sys/mounts/other${id}`));
+    await input.fill(`other${id}`);
+    expect((await caps).status()).toBe(200);
+    await expect(dialog.getByText(`This token is not allowed to enable an engine at other${id}/.`)).toBeVisible();
+    await expect(submit).toBeDisabled();
+
+    // a nested path under the granted prefix is checked as typed
+    caps = page.waitForResponse((r) => isCaps(r.request()) && r.request().postDataJSON()?.paths?.includes(`sys/mounts/team${id}/x`));
+    await input.fill(`team${id}/x`);
+    const res = await caps;
+    expect(res.status()).toBe(200);
+    expect((await res.json()).data[`sys/mounts/team${id}/x`]).toContain("update");
+    await expect(dialog.locator("form")).toHaveAttribute("aria-busy", "false"); // the answer has been applied
+    await expect(submit).toBeEnabled();
+    await expect(dialog.getByText("not allowed to enable an engine")).toHaveCount(0);
+
+    // `<mount>/tune` is rejected locally and never asked about
+    const tuneChecks: string[] = [];
+    page.on("request", (r) => {
+      if (isCaps(r) && r.postDataJSON()?.paths?.includes(`sys/mounts/team${id}/tune`)) tuneChecks.push(r.url());
+    });
+    await input.fill(`team${id}/tune`);
+    await page.waitForTimeout(1000); // longer than the dialog's 400 ms debounce
+    expect(tuneChecks).toEqual([]);
+    await submit.click();
+    await expect(dialog.getByText("cannot end in /tune")).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  } finally {
+    await signInRoot();
+    // soft: one failed delete does not skip the rest
+    const cleanup = [`auth/userpass/users/${user}`, `sys/policies/acl/${user}`];
+    if (userpass === 204) cleanup.push("sys/auth/userpass");
+    for (const path of cleanup) expect.soft(await bao("DELETE", path), path).toBe(204);
+  }
+});

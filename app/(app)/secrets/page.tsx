@@ -20,7 +20,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Skeleton } from "@/components/ui/skeleton";
 import { resolveEnvs, useAccessRoles } from "@/lib/access-roles";
-import { useCan } from "@/lib/acl";
+import { allows, usePathCaps } from "@/lib/acl";
 import { credWarning, useProjectCredentials } from "@/lib/project-credentials";
 import { useProjects, useDeleteProject, type ProjectInfo } from "@/lib/projects";
 import { useDisableSecretEngine, useMounts } from "@/lib/kv";
@@ -43,7 +43,6 @@ function ManagedSecrets() {
     retry,
     canDeleteNow,
   } = useProjects();
-  const can = useCan();
   const accessRoles = useAccessRoles();
   const projectCreds = useProjectCredentials();
   const disable = useDisableSecretEngine();
@@ -78,6 +77,9 @@ function ManagedSecrets() {
         color: lbl?.color ?? null,
       };
     });
+  // Disabling needs delete on the mount's own path; ask OpenBao per mount (prefix and + rules included).
+  const mountPath = (m: string) => `sys/mounts/${m}`;
+  const mountCaps = usePathCaps(kvEnvs.map((e) => mountPath(e.mount)));
 
   const otherEngines = Object.entries(mounts ?? {}).filter(
     ([, info]) => !isKv(info.type),
@@ -212,10 +214,7 @@ function ManagedSecrets() {
               a collapsed section is a poor home for first-run setup. */}
           <EnvironmentRail
             envs={kvEnvs}
-            canManage={
-              can("sys/mounts/_ui_probe", ["create", "update", "sudo"]) ||
-              can("sys/mounts", ["create", "update", "sudo"])
-            }
+            canDisable={(m) => mountCaps.isSuccess && allows(mountCaps.data[mountPath(m)], ["delete"])}
             onCreate={() => setCreatingEnv(true)}
             onEdit={setEditingEnv}
             onDelete={(path) => {
