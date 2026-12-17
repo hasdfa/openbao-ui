@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 
 const TOKEN = process.env.E2E_TOKEN ?? "root";
 
@@ -581,31 +581,29 @@ test("secrets: create a new environment (KV mount + label) in one step", async (
 test("secrets: a failed label write after the mount is created retries only the label", async ({ page }) => {
   const mount = `labelfail${Date.now()}`;
   const capPath = `sys/mounts/${mount}`;
-  const mountPosts: string[] = [];
-  const labelPuts: string[] = [];
+  let mountPosts = 0;
   page.on("request", (r) => {
-    const { pathname } = new URL(r.url());
-    if (r.method() === "POST" && pathname === `/ui2/api/bao/${capPath}`) mountPosts.push(pathname);
-    if (r.method() === "PUT" && pathname === "/ui2/api/labels") labelPuts.push(pathname);
+    if (r.method() === "POST" && new URL(r.url()).pathname === `/ui2/api/bao/${capPath}`) mountPosts++;
   });
 
   await signIn(page);
-  let failedPut = false;
+  let labelPuts = 0;
   await page.route("**/ui2/api/labels", async (route) => {
-    if (route.request().method() === "PUT" && !failedPut) {
-      failedPut = true;
-      await route.fulfill({ status: 500, contentType: "application/json", body: '{"errors":["label store unavailable"]}' });
+    if (route.request().method() === "PUT" && ++labelPuts === 1) {
+      await route.fulfill({ status: 500, json: { errors: ["label store unavailable"] } });
     } else {
       await route.continue();
     }
   });
   // Hold the dialog's own check (exactly this one path), so the submit runs before it answers.
   let heldChecks = 0;
+  let heldRequest: Request | undefined;
   const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route("**/ui2/api/bao/sys/capabilities-self", async (route) => {
     const paths: string[] = route.request().postDataJSON()?.paths ?? [];
     if (paths.length === 1 && paths[0] === capPath) {
       heldChecks++;
+      heldRequest = route.request();
       await held;
       await route.fulfill({
         status: 200,
@@ -641,13 +639,18 @@ test("secrets: a failed label write after the mount is created retries only the 
 
     // a late denial for the created path neither shows nor blocks the retry
     release();
+    // wait until the browser has the denial, so the next assertions see it
+    const heldResponse = await heldRequest?.response();
+    expect(heldResponse?.status()).toBe(200);
+    await heldResponse?.finished();
     await expect(dialog.getByText("not allowed to create an environment")).toHaveCount(0);
     await expect(retry).toBeEnabled();
     await retry.click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByRole("listitem").filter({ hasText: `${mount}/` })).toContainText("Label Fail");
-    expect(mountPosts).toHaveLength(1);
-    expect(labelPuts).toHaveLength(2);
+    expect(heldChecks).toBe(1);
+    expect(mountPosts).toBe(1);
+    expect(labelPuts).toBe(2);
   } finally {
     release();
     await page.unrouteAll({ behavior: "ignoreErrors" });

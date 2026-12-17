@@ -43,7 +43,7 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
   const [color, setColor] = React.useState<string>(LABEL_COLORS[1]);
   const [description, setDescription] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
-  // The mount this dialog created whose label write failed: a retry must not POST the mount again.
+  // The mount this dialog created (managed only): a retry must not POST the mount again.
   const [created, setCreated] = React.useState<string | null>(null);
   const inFlight = React.useRef(false);
 
@@ -80,6 +80,8 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
     if (denied) return;
     setError(null);
     const target = created ?? mount;
+    const trimmedLabel = label.trim();
+    const trimmedDescription = description.trim();
     inFlight.current = true;
     try {
       if (created === null) {
@@ -89,30 +91,26 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
           return;
         }
         try {
-          await enable.mutateAsync({ path: mount, description: description.trim() });
+          await enable.mutateAsync({ path: mount, description: trimmedDescription });
         } catch (err) {
           setError(err instanceof Error ? err.message : raw ? "Failed to enable the engine" : "Failed to create environment");
           return;
         }
+        if (!raw) setCreated(mount);
       }
-      const hasLabel = label.trim() || description.trim();
+      const hasLabel = !!(trimmedLabel || trimmedDescription);
       // Only write a label if the operator gave it presentation metadata. An empty retry clears
       // any row a first attempt with a lost response may have committed.
       if (!raw && (hasLabel || created !== null)) {
         try {
-          await setLabel.mutateAsync(
-            hasLabel
-              ? {
-                  scope: "environment",
-                  ref: `${target}/`,
-                  label: label.trim() || undefined,
-                  color,
-                  description: description.trim() || undefined,
-                }
-              : { scope: "environment", ref: `${target}/` },
-          );
+          await setLabel.mutateAsync({
+            scope: "environment",
+            ref: `${target}/`,
+            label: trimmedLabel || undefined,
+            color: hasLabel ? color : undefined,
+            description: trimmedDescription || undefined,
+          });
         } catch (err) {
-          setCreated(target);
           const msg = err instanceof Error ? err.message : "request failed";
           setError(
             `Environment ${target}/ was created. We couldn't confirm its display settings were saved: ${msg}. Save again, or close this dialog.`,
