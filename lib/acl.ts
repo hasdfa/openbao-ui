@@ -65,11 +65,12 @@ export function canPath(acl: AclData | undefined, namespace: string, path: strin
   if (!acl) return true; // optimistic while loading, so the nav doesn't flicker
   if (acl.root) return true;
   // Clean the namespace as fetch and OpenBao do: ` /ops//team/./` is `ops/team`, `ops/team/..` is `ops`.
-  const ns = namespace
-    .trim()
-    .split("/")
-    .reduce<string[]>((out, s) => (s === ".." ? out.slice(0, -1) : s && s !== "." ? [...out, s] : out), [])
-    .join("/");
+  const segs: string[] = [];
+  for (const s of namespace.trim().split("/")) {
+    if (s === "..") segs.pop();
+    else if (s && s !== ".") segs.push(s);
+  }
+  const ns = segs.join("/");
   return allows(matching(acl, ns ? `${ns}/${path}` : path), need);
 }
 
