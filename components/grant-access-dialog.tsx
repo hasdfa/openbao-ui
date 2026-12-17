@@ -41,6 +41,7 @@ export function GrantAccessDialog({
   const [env, setEnv] = React.useState<EnvSelector>(initial?.env ?? { kind: "mounts", mounts: [] });
   const [paths, setPaths] = React.useState<string[]>(initial?.paths ?? initialPaths ?? []);
   const [error, setError] = React.useState<string | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
 
   const role: AccessRole = {
     name: name.trim(),
@@ -75,22 +76,26 @@ export function GrantAccessDialog({
       return;
     }
     // The preview depends on the server version: confirm it fresh, never write a policy it didn't show.
-    if (targets.some((t) => t.envPath === undefined)) {
-      const fresh = await seal.refetch();
-      if (fresh.status !== "success") {
-        setError("Could not read the OpenBao version; try again");
-        return;
-      }
-      if (supportsListFilter(fresh.data.version) !== listRoots) {
-        setError("The policy preview changed with the server version; review it and submit again");
-        return;
-      }
-    }
+    // `submitting` spans the check and the write, so a second click can't race the first.
+    setSubmitting(true);
     try {
+      if (targets.some((t) => t.envPath === undefined)) {
+        const fresh = await seal.refetch();
+        if (fresh.status !== "success" || !fresh.data) {
+          setError("Could not read the OpenBao version; try again");
+          return;
+        }
+        if (supportsListFilter(fresh.data.version) !== listRoots) {
+          setError("The policy preview changed with the server version; review it and submit again");
+          return;
+        }
+      }
       await apply.mutateAsync({ role, listRoots });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to apply");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -130,8 +135,8 @@ export function GrantAccessDialog({
         {error || previewError ? <p className="text-sm text-destructive">{error || previewError}</p> : null}
         <div className="flex justify-end gap-2 border-t pt-4">
           <DialogCancel onClose={onClose} />
-          <Button type="submit" disabled={apply.isPending || !!previewError}>
-            {apply.isPending ? "Applying…" : initial ? "Save & re-sync" : "Grant access"}
+          <Button type="submit" disabled={submitting || !!previewError}>
+            {submitting ? "Applying…" : initial ? "Save & re-sync" : "Grant access"}
           </Button>
         </div>
       </form>
