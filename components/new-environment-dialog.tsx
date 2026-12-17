@@ -43,11 +43,14 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
   const [color, setColor] = React.useState<string>(LABEL_COLORS[1]);
   const [description, setDescription] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
+  // The mount this dialog created whose label write failed: a retry must not POST the mount again.
+  const [created, setCreated] = React.useState<string | null>(null);
+  const inFlight = React.useRef(false);
 
   const mount = stripSlash(path);
   const pending = enable.isPending || setLabel.isPending;
-  const submitLabel = raw ? "Enable engine" : "Create environment";
-  const busyLabel = raw ? "Enabling…" : "Creating…";
+  const submitLabel = created ? "Save display settings" : raw ? "Enable engine" : "Create environment";
+  const busyLabel = created ? "Saving…" : raw ? "Enabling…" : "Creating…";
 
   // Ask OpenBao whether the token may enable the typed path, once typing pauses.
   const [checked, setChecked] = React.useState("");
@@ -55,7 +58,7 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
     const t = setTimeout(() => setChecked(invalidMount(mount, raw) ? "" : mount), 400);
     return () => clearTimeout(t);
   }, [mount, raw]);
-  const capPath = checked ? `sys/mounts/${checked}` : "";
+  const capPath = checked && created === null ? `sys/mounts/${checked}` : "";
   const caps = usePathCaps(capPath ? [capPath] : []);
   const answer = caps.data?.[capPath];
   // Block only on a settled answer for the current path; loading, refetching and errors fail open.
@@ -67,38 +70,64 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
     !!answer?.length &&
     !allows(answer, ["update"]);
   // A valid path whose answer has not landed yet: tests and assistive tech wait on this.
-  const checking = !invalidMount(mount, raw) && (checked !== mount || caps.fetchStatus === "fetching");
+  const checking =
+    created === null && !invalidMount(mount, raw) && (checked !== mount || caps.fetchStatus === "fetching");
   const deniedId = React.useId();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current) return;
     if (denied) return;
     setError(null);
-    const invalid = invalidMount(mount, raw);
-    if (invalid) {
-      setError(invalid);
-      return;
-    }
+    const target = created ?? mount;
+    inFlight.current = true;
     try {
-      await enable.mutateAsync({ path: mount, description: description.trim() });
-      // Only write a label if the operator gave it presentation metadata.
-      if (!raw && (label.trim() || description.trim())) {
-        await setLabel.mutateAsync({
-          scope: "environment",
-          ref: `${mount}/`,
-          label: label.trim() || undefined,
-          color,
-          description: description.trim() || undefined,
-        });
+      if (created === null) {
+        const invalid = invalidMount(mount, raw);
+        if (invalid) {
+          setError(invalid);
+          return;
+        }
+        try {
+          await enable.mutateAsync({ path: mount, description: description.trim() });
+        } catch (err) {
+          setError(err instanceof Error ? err.message : raw ? "Failed to enable the engine" : "Failed to create environment");
+          return;
+        }
+      }
+      const hasLabel = label.trim() || description.trim();
+      // Only write a label if the operator gave it presentation metadata. An empty retry clears
+      // any row a first attempt with a lost response may have committed.
+      if (!raw && (hasLabel || created !== null)) {
+        try {
+          await setLabel.mutateAsync(
+            hasLabel
+              ? {
+                  scope: "environment",
+                  ref: `${target}/`,
+                  label: label.trim() || undefined,
+                  color,
+                  description: description.trim() || undefined,
+                }
+              : { scope: "environment", ref: `${target}/` },
+          );
+        } catch (err) {
+          setCreated(target);
+          const msg = err instanceof Error ? err.message : "request failed";
+          setError(
+            `Environment ${target}/ was created. We couldn't confirm its display settings were saved: ${msg}. Save again, or close this dialog.`,
+          );
+          return;
+        }
       }
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : raw ? "Failed to enable the engine" : "Failed to create environment");
+    } finally {
+      inFlight.current = false;
     }
   }
 
   return (
-    <Dialog open onClose={onClose}>
+    <Dialog open onClose={onClose} dismissible={!pending}>
       <DialogHeader
         title={raw ? "Enable KV engine" : "New environment"}
         description={
@@ -116,6 +145,7 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
             className="font-mono"
             placeholder={raw ? "secret" : "prod"}
             autoFocus
+            disabled={!raw && (pending || created !== null)}
             aria-describedby={deniedId}
           />
           {/* Always mounted (empty cancels the gap) so screen readers announce the reason. */}
@@ -148,7 +178,9 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
 
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <div className="flex justify-end gap-2 border-t pt-4">
-          <DialogCancel onClose={onClose} />
+          <DialogCancel onClose={onClose} disabled={pending}>
+            {created ? "Close" : undefined}
+          </DialogCancel>
           <Button type="submit" disabled={pending || denied}>
             {pending ? busyLabel : submitLabel}
           </Button>
