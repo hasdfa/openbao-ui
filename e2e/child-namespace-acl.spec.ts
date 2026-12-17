@@ -44,7 +44,9 @@ test.afterEach(async ({ page }) => {
     if (res.status >= 300 && res.status !== 404) throw new Error(`DELETE policy ${policy} returned ${res.status}`);
   });
   if (ns) await attempt(async () => {
-    await ok(page, "DELETE", `bao/sys/namespaces/${ns}`);
+    const res = await api(page, "DELETE", `bao/sys/namespaces/${ns}`);
+    if (res.status === 404) return;
+    if (res.status >= 300) throw new Error(`DELETE namespace ${ns} returned ${res.status}`);
     // Namespace deletion is asynchronous on the pinned OpenBao.
     await expect.poll(async () => (await api(page, "GET", `bao/sys/namespaces/${ns}`)).status, { timeout: 15_000 }).toBe(404);
   });
@@ -59,12 +61,13 @@ test("capability-gated navigation follows child-namespace grants", async ({ page
 
   await page.goto("/ui2/login");
   await rootLogin(page);
-  await ok(page, "POST", `bao/sys/namespaces/${ns}`, {});
+  // Recorded before each write: a lost response must not hide a created object from cleanup.
   created.ns = ns;
+  await ok(page, "POST", `bao/sys/namespaces/${ns}`, {});
   await ok(page, "POST", "bao/sys/policies/acl/aclnav", { policy: HCL }, ns);
   const child: string = (await ok(page, "POST", "bao/auth/token/create", { policies: ["aclnav"], ttl: "10m" }, ns)).auth.client_token;
-  await ok(page, "POST", `bao/sys/policies/acl/${rootPolicy}`, { policy: HCL });
   created.policy = rootPolicy;
+  await ok(page, "POST", `bao/sys/policies/acl/${rootPolicy}`, { policy: HCL });
   const control: string = (await ok(page, "POST", "bao/auth/token/create", { policies: [rootPolicy], ttl: "10m" })).auth.client_token;
   created.token = control;
 
@@ -72,19 +75,21 @@ test("capability-gated navigation follows child-namespace grants", async ({ page
     await ok(page, "POST", "auth/logout");
     const forNs = (ns: string, path: string) => page.waitForResponse(async (res) =>
       res.url().includes(path) && ((await res.request().headerValue("x-vault-namespace")) ?? "") === ns);
-    // The login form is usable only once hydrated and its methods loaded: they may
-    // fold the token form under "Other ways to sign in" (an unauth OIDC mount).
+    // The login form is usable only once hydrated and its methods loaded: an unauth
+    // OIDC method folds the token form under "Other ways to sign in".
     let methods = forNs("", "/api/auth/methods");
     await page.goto("/ui2/login");
-    await methods;
+    let listed = await methods;
     if (namespace) {
       methods = forNs(namespace, "/api/auth/methods");
       await page.getByRole("button", { name: "Choose a namespace…" }).click();
       await page.getByLabel("Namespace", { exact: true }).fill(namespace);
-      await methods;
+      listed = await methods;
     }
-    const other = page.getByRole("button", { name: "Other ways to sign in" });
-    if (await other.isVisible()) await other.click();
+    const found: { type: string }[] = (await listed.json()).methods ?? [];
+    if (found.some((m) => m.type === "oidc")) {
+      await page.getByRole("button", { name: "Other ways to sign in" }).click();
+    }
     await page.fill("#token", token);
     const acl = forNs(namespace, "/sys/internal/ui/resultant-acl");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
