@@ -12,7 +12,7 @@ import { NewProjectDialog } from "@/components/new-project-dialog";
 import { NewEnvironmentDialog } from "@/components/new-environment-dialog";
 import { PageHeader } from "@/components/page-header";
 import { ProjectsMatrix, UnlistedEnvsNotice } from "@/components/secrets/projects-matrix";
-import { SUPPORTED, destinationFor, engineMeta, isKv } from "@/components/secrets/engines";
+import { SUPPORTED, destinationFor, engineMeta, engineType, isKv } from "@/components/secrets/engines";
 import { EnvironmentRail } from "@/components/secrets/environment-rail";
 import { RawEngines } from "@/components/secrets/raw-engines";
 import { Badge } from "@/components/ui/badge";
@@ -229,8 +229,9 @@ function ManagedSecrets() {
               <ul className="divide-y">
                 {otherEngines.map(([path, info]) => {
                   const name = path.replace(/\/$/, "");
-                  const supported = SUPPORTED.has(info.type);
-                  const { icon: Icon, blurb } = engineMeta(info.type);
+                  const type = engineType(info.type);
+                  const supported = SUPPORTED.has(type);
+                  const { icon: Icon, blurb } = engineMeta(type);
                   const row = (
                     <div className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                       <Icon className="size-4 shrink-0 text-muted-foreground" />
@@ -250,7 +251,7 @@ function ManagedSecrets() {
                     <li key={path}>
                       {supported ? (
                         <Link
-                          href={destinationFor(info.type, name)}
+                          href={destinationFor(type, name)}
                           className="block rounded-md px-1 -mx-1 transition-colors duration-150 hover:bg-accent"
                         >
                           {row}

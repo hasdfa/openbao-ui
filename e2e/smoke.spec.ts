@@ -455,11 +455,38 @@ test("guides: generate an integration snippet for an environment", async ({ page
   await expect(page.getByRole("heading", { name: "Integration guides" })).toBeVisible();
 
   // the default (token) CLI snippet is wired to the dev `secret` KV mount
+  await page.locator("#guide-env").selectOption("secret");
   await expect(page.getByText("bao kv get -mount=secret")).toBeVisible();
 
   // switching to AppRole regenerates the snippet with the login flow
   await page.getByRole("button", { name: "AppRole" }).click();
   await expect(page.getByText("auth/approle/login").first()).toBeVisible();
+});
+
+test("guides: a KV v1 environment gets v1 snippets", async ({ page }) => {
+  const mount = `guides-v1-${Date.now()}`;
+  await page.goto("/");
+  await page.fill("#token", TOKEN);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  await bao(page, "POST", `sys/mounts/${mount}`, { type: "kv", options: { version: "1" } });
+  try {
+    await page.goto("/ui2/guides");
+    await page.locator("#guide-env").selectOption(mount);
+    await page.getByRole("tab", { name: "curl" }).click();
+    const curl = page.getByRole("tabpanel").locator("code");
+    await expect(curl).toContainText(`/v1/${mount}/app/config`);
+    await expect(curl).toContainText("jq '.data'");
+    await expect(curl).not.toContainText("/data/");
+
+    await page.getByRole("button", { name: "AppRole" }).click();
+    const setup = page.locator("pre code").filter({ hasText: "bao policy write" });
+    await expect(setup).toContainText(`path "${mount}/app/config"`);
+    await expect(setup).not.toContainText("metadata");
+  } finally {
+    await bao(page, "DELETE", `sys/mounts/${mount}`);
+  }
 });
 
 test("environments: customize a friendly display name", async ({ page }) => {
@@ -927,9 +954,24 @@ test("login customization: branding + method discovery", async ({ page }) => {
 
   // brand the login page via Settings → Login Page
   await page.goto("/ui2/settings/login");
-  await page.getByPlaceholder("Sign in to OpenBao").fill("Acme Vault");
+  const title = page.getByPlaceholder("Sign in to OpenBao");
+  const defaultMethod = page.getByPlaceholder("oidc");
+  await title.fill("Acme Vault");
+  await defaultMethod.fill("oidc");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(title).toHaveValue("Acme Vault");
+  await expect(defaultMethod).toHaveValue("oidc");
+
+  await defaultMethod.clear();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(title).toHaveValue("Acme Vault");
+  await expect(defaultMethod).toHaveValue("");
 
   // the login page reflects branding + discovered method, token tucked away
   await page.goto("/ui2/login");
