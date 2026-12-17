@@ -126,6 +126,79 @@ describe("buildAppRoleSetup", () => {
     const setup = buildAppRoleSetup({ mount: "/legacy/", path: "/app/config/", v2: false });
     expect(setup).toContain('path "legacy/app/config"');
   });
+
+  const names = (mount: string, path: string, v2 = true) => {
+    const setup = buildAppRoleSetup({ mount, path, v2 });
+    return {
+      setup,
+      role: setup.match(/auth\/approle\/role\/(\S+) \\/)?.[1] ?? "",
+      policy: setup.match(/bao policy write (\S+) -/)?.[1] ?? "",
+    };
+  };
+  const odd: [string, string][] = [
+    ["prod", "example-"], ["prod", "-x"], ["prod", "'; rm -rf /"], ["prod", "$(id)"],
+    ["日本", "秘密"], ["prod", "x".repeat(5000)],
+  ];
+
+  it("names the role and policy after the mount and path", () => {
+    const { setup, role, policy } = names("staging", "app/config");
+    expect(role).toMatch(/^staging\.app\.config\.[0-9a-f]{12}$/);
+    expect(policy).toBe(`${role}-read`);
+    expect(setup).toContain(`token_policies="${policy}"`);
+    expect(setup).toContain(`auth/approle/role/${role}/role-id`);
+    expect(setup).toContain(`auth/approle/role/${role}/secret-id`);
+  });
+
+  it.each([true, false])("gives each environment its own identity (v2: %s)", (v2) => {
+    const staging = names("staging", "app/config", v2);
+    const prod = names("prod", "app/config", v2);
+    expect(staging.role).not.toBe(prod.role);
+    expect(staging.policy).not.toBe(prod.policy);
+    for (const [mount, { setup }] of [["staging", staging], ["prod", prod]] as const) {
+      const paths = setup.match(/^path "[^"]*"/gm);
+      expect(paths).toEqual(
+        v2 ? [`path "${mount}/data/app/config"`, `path "${mount}/metadata/app/config"`] : [`path "${mount}/app/config"`],
+      );
+    }
+  });
+
+  it.each([
+    [["prod", "app/config"], ["prod", "app/db"]],
+    [["prod", "a/b-c"], ["prod", "a-b/c"]],
+    [["prod", "App"], ["prod", "app-736c6860"]],
+    [["team", "kv/app"], ["team/kv", "app"]],
+    [["Prod", "app/config"], ["prod", "app/config"]],
+  ])("keeps %j and %j apart", ([m1, p1], [m2, p2]) => {
+    expect(names(m1, p1).role).not.toBe(names(m2, p2).role);
+  });
+
+  it("pins the hash (UTF-8 bytes, zero-padded hex)", () => {
+    expect(names("prod", "app/db").role).toBe("prod.app.db.0ef54cf18cf7");
+    expect(names("日本", "秘密").role).toBe("app.737259b8a2a3");
+    expect(names("staging", "app/config").role).toBe("staging.app.config.c4fd724c21ee");
+  });
+
+  it.each(odd)("produces a valid, bounded, non-legacy name for %s / %s", (mount, path) => {
+    const { role, policy } = names(mount, path);
+    expect(role).toMatch(/^\w(?:[\w.-]*\w)?$/);
+    expect(role.length).toBeLessThanOrEqual(61);
+    expect(policy.length).toBeLessThanOrEqual(66);
+    expect(role).toContain(".");
+    expect(role).not.toMatch(/^[a-z0-9_-]+$/);
+  });
+
+  it("defaults an empty path to app/config", () => {
+    const { setup, role } = names("prod", "");
+    expect(role.startsWith("prod.app.config.")).toBe(true);
+    expect(setup).toContain('path "prod/data/app/config"');
+  });
+
+  it("names do not depend on the KV version", () => {
+    expect(names("prod", "app/config", false)).toMatchObject({
+      role: names("prod", "app/config").role,
+      policy: names("prod", "app/config").policy,
+    });
+  });
 });
 
 it("sets the namespace before both AppRole login and secret reads", () => {
