@@ -165,6 +165,55 @@ describe("metadata route boundaries", () => {
     expect(mocks.write).toHaveBeenLastCalledWith("ui", { oidcDomainRoles: { mount: "oidc", roles: [] } });
   });
 
+  it("clears a login setting sent as null and keeps settings the patch omits", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    const oidcDomainRoles = { mount: "oidc", roles: [] };
+    mocks.read.mockReturnValue({
+      branding: { title: "Acme" }, defaultLoginMethod: "userpass", hideTokenLogin: true,
+      loginMethodOrder: ["oidc"], oidcDomainRoles,
+    });
+    const req = new NextRequest(request().url, {
+      method: "PUT", body: JSON.stringify({ branding: {}, defaultLoginMethod: null }),
+    });
+    const response = await config.PUT(req);
+    expect(response.status).toBe(200);
+    expect(mocks.write).toHaveBeenLastCalledWith("ui", {
+      branding: {}, hideTokenLogin: true, loginMethodOrder: ["oidc"], oidcDomainRoles,
+    });
+    expect(mocks.write.mock.lastCall?.[1]).not.toHaveProperty("defaultLoginMethod");
+    expect((await response.json()).config).not.toHaveProperty("defaultLoginMethod");
+  });
+
+  it("does not store null for a setting that was never set", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    mocks.read.mockReturnValue(null);
+    const req = new NextRequest(request().url, {
+      method: "PUT", body: JSON.stringify({ defaultLoginMethod: null, oidcDomainRoles: null }),
+    });
+    expect((await config.PUT(req)).status).toBe(200);
+    expect(mocks.write).toHaveBeenCalledWith("ui", {});
+  });
+
+  it("keeps the default method when a patch omits it", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    mocks.read.mockReturnValue({ defaultLoginMethod: "userpass" });
+    const oidcDomainRoles = { mount: "oidc", roles: [] };
+    const req = new NextRequest(request().url, {
+      method: "PUT", body: JSON.stringify({ oidcDomainRoles }),
+    });
+    expect((await config.PUT(req)).status).toBe(200);
+    expect(mocks.write).toHaveBeenCalledWith("ui", { defaultLoginMethod: "userpass", oidcDomainRoles });
+  });
+
+  it("still rejects a wrongly typed default method", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    const req = new NextRequest(request().url, {
+      method: "PUT", body: JSON.stringify({ defaultLoginMethod: 5 }),
+    });
+    expect((await config.PUT(req)).status).toBe(400);
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
   it("accepts JSON encoded with a UTF-8 byte order mark", async () => {
     const req = new NextRequest(request().url, {
       method: "PUT", headers: { "x-vault-namespace": "team" }, body: '\uFEFF{"dismissed":true}',

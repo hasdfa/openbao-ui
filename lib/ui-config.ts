@@ -60,7 +60,9 @@ export function useSetUiConfig() {
   const qc = useQueryClient();
   return useMutation({
     meta: { success: "Settings saved" },
-    mutationFn: async (patch: UiConfig) => {
+    mutationFn: async (patch: {
+      [K in Exclude<keyof UiConfig, "publicUrl" | "oidcNeedsEmail">]?: UiConfig[K] | null;
+    }) => {
       const res = await fetch(`${API_BASE}/ui-config`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

@@ -11,8 +11,8 @@ import { LabelEditor } from "@/components/label-editor";
 import { NewProjectDialog } from "@/components/new-project-dialog";
 import { NewEnvironmentDialog } from "@/components/new-environment-dialog";
 import { PageHeader } from "@/components/page-header";
-import { ProjectsMatrix } from "@/components/secrets/projects-matrix";
-import { SUPPORTED, destinationFor, engineMeta, isKv } from "@/components/secrets/engines";
+import { ProjectsMatrix, UnlistedEnvsNotice } from "@/components/secrets/projects-matrix";
+import { SUPPORTED, destinationFor, engineMeta, engineType, isKv } from "@/components/secrets/engines";
 import { EnvironmentRail } from "@/components/secrets/environment-rail";
 import { RawEngines } from "@/components/secrets/raw-engines";
 import { Badge } from "@/components/ui/badge";
@@ -34,7 +34,15 @@ export default function SecretsPage() {
 function ManagedSecrets() {
   const { data: mounts, isLoading, isError } = useMounts();
   const { data: labels } = useLabels();
-  const { projects, isLoading: projectsLoading, kvMounts } = useProjects();
+  const {
+    projects,
+    isLoading: projectsLoading,
+    kvMounts,
+    unlisted,
+    complete,
+    retry,
+    canDeleteNow,
+  } = useProjects();
   const accessRoles = useAccessRoles();
   const projectCreds = useProjectCredentials();
   const disable = useDisableSecretEngine();
@@ -104,6 +112,12 @@ function ManagedSecrets() {
   async function confirmDeleteProject() {
     if (!deletingProject) return;
     setDeleteProjectError(null);
+    if (!canDeleteNow()) {
+      setDeleteProjectError(
+        "You're offline or not every environment has been listed, so nothing was deleted. Close this dialog and try again once you're online and every environment is listed.",
+      );
+      return;
+    }
     try {
       const present = kvMounts.filter((env) => deletingProject.envs.includes(env.mount));
       await deleteProject.mutateAsync({ project: deletingProject.project, envs: present });
@@ -167,12 +181,20 @@ function ManagedSecrets() {
                 Open a cell to browse, or add the project where it is missing.
               </p>
             </div>
+            <UnlistedEnvsNotice
+              unlisted={unlisted}
+              total={kvMounts.length}
+              envName={envName}
+              onRetry={() => void retry()}
+            />
             {projectsLoading ? (
               <Skeleton className="h-40 w-full rounded-xl" />
             ) : (
               <ProjectsMatrix
                 projects={projects}
                 kvMounts={kvMounts}
+                unlisted={unlisted}
+                deleteBlocked={!complete}
                 envName={envName}
                 envColor={envColor}
                 onCreate={() => setCreatingProject(true)}
@@ -206,8 +228,9 @@ function ManagedSecrets() {
               <ul className="divide-y">
                 {otherEngines.map(([path, info]) => {
                   const name = path.replace(/\/$/, "");
-                  const supported = SUPPORTED.has(info.type);
-                  const { icon: Icon, blurb } = engineMeta(info.type);
+                  const type = engineType(info.type);
+                  const supported = SUPPORTED.has(type);
+                  const { icon: Icon, blurb } = engineMeta(type);
                   const row = (
                     <div className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                       <Icon className="size-4 shrink-0 text-muted-foreground" />
@@ -227,7 +250,7 @@ function ManagedSecrets() {
                     <li key={path}>
                       {supported ? (
                         <Link
-                          href={destinationFor(info.type, name)}
+                          href={destinationFor(type, name)}
                           className="block rounded-md px-1 -mx-1 transition-colors duration-150 hover:bg-accent"
                         >
                           {row}
