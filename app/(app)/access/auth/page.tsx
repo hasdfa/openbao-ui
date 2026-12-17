@@ -13,7 +13,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { DetailPane, ListDetail, ListPane } from "@/components/list-detail";
 import { allows, usePathCaps } from "@/lib/acl";
-import { buildBody, roleFormValues, type FieldSpec } from "@/lib/auth-forms";
+import { buildBody, conflictingFields, roleFormValues, type FieldSpec } from "@/lib/auth-forms";
 import { BaoError } from "@/lib/bao-client";
 import { toast } from "@/lib/toast";
 import { useTransport } from "@/lib/transport-context";
@@ -362,14 +362,27 @@ function useCanEdit(paths: string[]) {
 type RoleLoader = { mutateAsync: (name: string) => Promise<Record<string, unknown>> };
 
 /** Re-read right before an edit is saved, so carried-over values are current
- *  and the upsert can't recreate something deleted in the meantime. */
-async function reread(load: RoleLoader, name: string) {
+ *  and the upsert can't recreate something deleted in the meantime, nor
+ *  overwrite a field this edit changes that someone else changed too. */
+async function reread(
+  load: RoleLoader,
+  name: string,
+  edit: { fields: FieldSpec[]; body: Record<string, unknown>; initial: Record<string, string> },
+  onGone: () => void,
+) {
+  let current: Record<string, unknown>;
   try {
-    return await load.mutateAsync(name);
+    current = await load.mutateAsync(name);
   } catch (err) {
-    if (err instanceof BaoError && err.status === 404) throw new Error(`"${name}" no longer exists`);
-    throw err;
+    if (!(err instanceof BaoError && err.status === 404)) throw err;
+    onGone();
+    throw new Error(`"${name}" no longer exists`);
   }
+  const changed = conflictingFields(edit.fields, edit.body, edit.initial, current);
+  if (changed.length) {
+    throw new Error(`${changed.join(", ")} changed since you opened "${name}". Close and edit again.`);
+  }
+  return current;
 }
 
 const toastError = (err: unknown) => toast.error(errMsg(err));
@@ -466,7 +479,7 @@ function UserpassConfig({ mount }: { mount: string }) {
       />
 
       {open ? (
-        <Dialog open onClose={close} dismissible={!create.isPending}>
+        <Dialog open onClose={close} dismissible={!busy}>
           <DialogHeader
             title={editing ? `Edit user ${editing}` : "Add user"}
             onClose={close}
@@ -481,17 +494,22 @@ function UserpassConfig({ mount }: { mount: string }) {
               if (!editing && !password) return setError("Password is required");
               // Writing a user is an upsert: a new name is created, an edited
               // one is updated (an empty password keeps the current one).
-              if (!editing && nameTaken(users.data, name)) {
+              // check a fresh list: someone may have added the name since it loaded
+              if (!editing && nameTaken((await users.refetch()).data ?? users.data, name)) {
                 setError(`User "${name}" already exists`);
                 return;
               }
+              // an edit sends only what changed, so it can't undo someone else's change
+              const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
-                if (editing) await reread(load, editing);
+                if (editing) {
+                  const body = newPolicies ? { token_policies: newPolicies } : {};
+                  await reread(load, editing, { fields: USERPASS_EDIT_FIELDS, body, initial: { token_policies: initialPolicies } }, users.refetch);
+                }
                 await create.mutateAsync({
                   username: name,
                   password: editing ? password || undefined : password,
-                  // an edit sends only what changed, so it can't undo someone else's change
-                  policies: editing && policies === initialPolicies ? undefined : splitList(policies),
+                  policies: newPolicies,
                 });
                 close();
               } catch (err) {
@@ -523,8 +541,8 @@ function UserpassConfig({ mount }: { mount: string }) {
             </Field>
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">
-              <DialogCancel onClose={close} disabled={create.isPending} />
-              <Button type="submit" disabled={create.isPending}>{editing ? "Save" : "Add"}</Button>
+              <DialogCancel onClose={close} disabled={busy} />
+              <Button type="submit" disabled={busy}>{editing ? "Save" : "Add"}</Button>
             </div>
           </form>
         </Dialog>
@@ -654,7 +672,7 @@ function ApproleConfig({ mount }: { mount: string }) {
       ) : null}
 
       {open ? (
-        <Dialog open onClose={() => setOpen(false)}>
+        <Dialog open onClose={() => setOpen(false)} dismissible={!busy}>
           <DialogHeader
             title={editing ? `Edit role ${editing}` : "Add role"}
             onClose={() => setOpen(false)}
@@ -666,14 +684,17 @@ function ApproleConfig({ mount }: { mount: string }) {
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              if (!editing && nameTaken(roles.data, name.trim())) return setError(`Role "${name.trim()}" already exists`);
+              if (!editing && nameTaken((await roles.refetch()).data ?? roles.data, name.trim())) {
+                return setError(`Role "${name.trim()}" already exists`);
+              }
+              const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
-                if (editing) await reread(load, editing);
+                if (editing) {
+                  const body = newPolicies ? { token_policies: newPolicies } : {};
+                  await reread(load, editing, { fields: APPROLE_EDIT_FIELDS, body, initial: { token_policies: initialPolicies } }, roles.refetch);
+                }
                 // Settings not shown here are kept by the update.
-                await create.mutateAsync({
-                  name: name.trim(),
-                  policies: editing && policies === initialPolicies ? undefined : splitList(policies),
-                });
+                await create.mutateAsync({ name: name.trim(), policies: newPolicies });
                 setOpen(false);
               } catch (err) {
                 setError(errMsg(err));
@@ -694,8 +715,8 @@ function ApproleConfig({ mount }: { mount: string }) {
             </Field>
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">
-              <DialogCancel onClose={() => setOpen(false)} />
-              <Button type="submit" disabled={create.isPending}>{editing ? "Save" : "Add"}</Button>
+              <DialogCancel onClose={() => setOpen(false)} disabled={busy} />
+              <Button type="submit" disabled={busy}>{editing ? "Save" : "Add"}</Button>
             </div>
           </form>
         </Dialog>
@@ -1066,7 +1087,7 @@ function RolesPanel({
       />
 
       {open ? (
-        <Dialog open onClose={() => setOpen(false)} className="max-w-lg">
+        <Dialog open onClose={() => setOpen(false)} className="max-w-lg" dismissible={!busy}>
           <DialogHeader
             title={editing ? `Edit ${editing}` : spec.addLabel}
             onClose={() => setOpen(false)}
@@ -1078,12 +1099,14 @@ function RolesPanel({
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              if (!editing && nameTaken(roles.data, name.trim())) return setError(`"${name.trim()}" already exists`);
+              if (!editing && nameTaken((await roles.refetch()).data ?? roles.data, name.trim())) {
+                return setError(`"${name.trim()}" already exists`);
+              }
               try {
                 // Fields not shown here are kept by the update.
                 let body = buildBody(spec.fields, vals, editing ? initial : undefined);
                 if (editing) {
-                  const current = await reread(load, editing);
+                  const current = await reread(load, editing, { fields: spec.fields, body, initial }, roles.refetch);
                   const kept = (spec.keep ?? []).filter((k) => current?.[k] != null).map((k) => [k, current[k]]);
                   body = { ...Object.fromEntries(kept), ...body };
                 }
@@ -1113,8 +1136,8 @@ function RolesPanel({
             ))}
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">
-              <DialogCancel onClose={() => setOpen(false)} />
-              <Button type="submit" disabled={create.isPending}>Save</Button>
+              <DialogCancel onClose={() => setOpen(false)} disabled={busy} />
+              <Button type="submit" disabled={busy}>Save</Button>
             </div>
           </form>
         </Dialog>

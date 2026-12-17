@@ -59,6 +59,20 @@ export function buildBody(
   return body;
 }
 
+/** Labels of the fields an edit changes (keys in `body`) that someone else also
+ *  changed since the dialog opened: saving would silently overwrite them. */
+export function conflictingFields(
+  fields: FieldSpec[],
+  body: Record<string, unknown>,
+  initial: Record<string, string>,
+  current: Record<string, unknown> | null | undefined,
+): string[] {
+  const now = roleFormValues(fields, current);
+  return fields
+    .filter((f) => f.key in body && (now[f.key] ?? "") !== (initial[f.key] ?? ""))
+    .map((f) => f.label);
+}
+
 /**
  * Serialize a role read response into the string values the form fields use:
  * lists become comma-separated, JSON fields pretty-printed, the rest stringed.

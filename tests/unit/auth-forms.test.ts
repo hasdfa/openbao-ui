@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildBody, roleFormValues } from "@/lib/auth-forms";
+import { buildBody, conflictingFields, roleFormValues } from "@/lib/auth-forms";
 
 const fields = [
   { key: "token_policies", label: "Token policies", kind: "list" as const },
@@ -60,6 +60,20 @@ describe("buildBody", () => {
     expect(() => buildBody([fields[2]], { bound_claims: "[1,2]" })).toThrow(
       "Bound claims must be a JSON object",
     );
+  });
+});
+
+describe("conflictingFields", () => {
+  const initial = { token_policies: "reader, admin", user_claim: "sub" };
+  it("flags an edited field that changed on the server since the dialog opened", () => {
+    const body = { token_policies: ["reader", "admin", "audit"] };
+    expect(conflictingFields(fields, body, initial, { token_policies: ["reader"], user_claim: "sub" })).toEqual([
+      "Token policies",
+    ]);
+  });
+  it("ignores server changes to fields the edit doesn't touch, and unchanged ones", () => {
+    const body = { user_claim: "email" };
+    expect(conflictingFields(fields, body, initial, { token_policies: ["reader"], user_claim: "sub" })).toEqual([]);
   });
 });
 
