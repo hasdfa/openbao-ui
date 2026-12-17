@@ -605,11 +605,7 @@ test("secrets: a failed label write after the mount is created retries only the 
       heldChecks++;
       heldRequest = route.request();
       await held;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ data: { [capPath]: ["deny"], capabilities: ["deny"] } }),
-      });
+      await route.fulfill({ status: 200, json: { data: { [capPath]: ["deny"], capabilities: ["deny"] } } });
     } else {
       await route.continue();
     }

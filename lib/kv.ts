@@ -103,7 +103,8 @@ export function useEnableSecretEngine() {
           options: { version: vars.version ?? "2" },
         },
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["mounts", namespace] }),
+    // Refresh in the background: the caller learns the mount exists without waiting for the list.
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["mounts", namespace] }),
   });
 }
 
