@@ -60,17 +60,16 @@ export function buildBody(
 }
 
 /** Labels of the fields an edit changes (keys in `body`) that someone else also
- *  changed since the dialog opened: saving would silently overwrite them. */
+ *  changed since the dialog opened (`before` vs `current` read responses):
+ *  saving would silently overwrite them. Compares raw values, not form text. */
 export function conflictingFields(
   fields: FieldSpec[],
   body: Record<string, unknown>,
-  initial: Record<string, string>,
+  before: Record<string, unknown> | null | undefined,
   current: Record<string, unknown> | null | undefined,
 ): string[] {
-  const now = roleFormValues(fields, current);
-  return fields
-    .filter((f) => f.key in body && (now[f.key] ?? "") !== (initial[f.key] ?? ""))
-    .map((f) => f.label);
+  const raw = (d: typeof before, k: string) => JSON.stringify(d?.[k] ?? null);
+  return fields.filter((f) => f.key in body && raw(before, f.key) !== raw(current, f.key)).map((f) => f.label);
 }
 
 /**

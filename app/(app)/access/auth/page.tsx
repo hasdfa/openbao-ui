@@ -367,7 +367,7 @@ type RoleLoader = { mutateAsync: (name: string) => Promise<Record<string, unknow
 async function reread(
   load: RoleLoader,
   name: string,
-  edit: { fields: FieldSpec[]; body: Record<string, unknown>; initial: Record<string, string> },
+  edit: { fields: FieldSpec[]; body: Record<string, unknown>; before: Record<string, unknown> | null },
   onGone: () => void,
 ) {
   let current: Record<string, unknown>;
@@ -375,10 +375,13 @@ async function reread(
     current = await load.mutateAsync(name);
   } catch (err) {
     if (!(err instanceof BaoError && err.status === 404)) throw err;
+    // End this edit: a retry must not hit a new user or role created under the same name.
+    const msg = `"${name}" no longer exists`;
+    toast.error(msg);
     onGone();
-    throw new Error(`"${name}" no longer exists`);
+    throw new Error(msg);
   }
-  const changed = conflictingFields(edit.fields, edit.body, edit.initial, current);
+  const changed = conflictingFields(edit.fields, edit.body, edit.before, current);
   if (changed.length) {
     throw new Error(`${changed.join(", ")} changed since you opened "${name}". Close and edit again.`);
   }
@@ -386,6 +389,27 @@ async function reread(
 }
 
 const toastError = (err: unknown) => toast.error(errMsg(err));
+
+/** One submission at a time, held from the first await to the end. */
+function useSubmitOnce() {
+  const [saving, setSaving] = React.useState(false);
+  const running = React.useRef(false);
+  const run = (fn: () => Promise<unknown>) => async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (running.current) return;
+    running.current = true;
+    setSaving(true);
+    try {
+      await fn();
+    } finally {
+      running.current = false;
+      setSaving(false);
+    }
+  };
+  return { saving, run };
+}
+
+const LIST_CHECK_FAILED = "Couldn't check whether this name is already taken. Try again.";
 
 // --- userpass: users ---
 const USERPASS_EDIT_FIELDS: FieldSpec[] = [
@@ -405,12 +429,16 @@ function UserpassConfig({ mount }: { mount: string }) {
   const [policies, setPolicies] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [initialPolicies, setInitialPolicies] = React.useState("");
+  const [loaded, setLoaded] = React.useState<Record<string, unknown> | null>(null);
   const userPath = (u: string) => `auth/${mountPath(mount)}/users/${u}`;
   const canEdit = useCanEdit((users.data ?? []).map(userPath));
   // One dialog operation at a time, so a late read or save can't hijack another dialog.
-  const busy = load.isPending || create.isPending;
+  const submit = useSubmitOnce();
+  const busy = load.isPending || create.isPending || submit.saving;
 
-  function openDialog(user: string | null, userPolicies: string) {
+  function openDialog(user: string | null, data: Record<string, unknown> | null) {
+    const userPolicies = roleFormValues(USERPASS_EDIT_FIELDS, data).token_policies ?? "";
+    setLoaded(data);
     setEditing(user);
     setUsername(user ?? "");
     setPassword("");
@@ -430,7 +458,7 @@ function UserpassConfig({ mount }: { mount: string }) {
   function editUser(u: string) {
     return load
       .mutateAsync(u)
-      .then((data) => openDialog(u, roleFormValues(USERPASS_EDIT_FIELDS, data).token_policies ?? ""))
+      .then((data) => openDialog(u, data))
       .catch(toastError);
   }
 
@@ -438,7 +466,7 @@ function UserpassConfig({ mount }: { mount: string }) {
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium">Users</h3>
-        <Button size="sm" variant="outline" onClick={() => openDialog(null, "")} disabled={busy || users.isLoading}>
+        <Button size="sm" variant="outline" onClick={() => openDialog(null, null)} disabled={busy || users.isLoading}>
           <Plus /> Add user
         </Button>
       </div>
@@ -486,8 +514,7 @@ function UserpassConfig({ mount }: { mount: string }) {
           />
           <form
             className="flex flex-col gap-4"
-            onSubmit={async (e) => {
-              e.preventDefault();
+            onSubmit={submit.run(async () => {
               setError(null);
               const name = username.trim();
               if (!name) return setError("Username is required");
@@ -495,16 +522,21 @@ function UserpassConfig({ mount }: { mount: string }) {
               // Writing a user is an upsert: a new name is created, an edited
               // one is updated (an empty password keeps the current one).
               // check a fresh list: someone may have added the name since it loaded
-              if (!editing && nameTaken((await users.refetch()).data ?? users.data, name)) {
-                setError(`User "${name}" already exists`);
-                return;
+              if (!editing) {
+                const list = await users.refetch();
+                // had a list but can't refresh it: don't risk overwriting (a token without list may still add)
+                if (list.isError && list.data) return setError(LIST_CHECK_FAILED);
+                if (nameTaken(list.data, name)) return setError(`User "${name}" already exists`);
               }
               // an edit sends only what changed, so it can't undo someone else's change
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
                 if (editing) {
                   const body = newPolicies ? { token_policies: newPolicies } : {};
-                  await reread(load, editing, { fields: USERPASS_EDIT_FIELDS, body, initial: { token_policies: initialPolicies } }, users.refetch);
+                  await reread(load, editing, { fields: USERPASS_EDIT_FIELDS, body, before: loaded }, () => {
+                    close();
+                    void users.refetch();
+                  });
                 }
                 await create.mutateAsync({
                   username: name,
@@ -515,7 +547,7 @@ function UserpassConfig({ mount }: { mount: string }) {
               } catch (err) {
                 setError(errMsg(err));
               }
-            }}
+            })}
           >
             <Field label="Username">
               <Input
@@ -571,11 +603,15 @@ function ApproleConfig({ mount }: { mount: string }) {
   const [error, setError] = React.useState<string | null>(null);
   const [creds, setCreds] = React.useState<{ role: string; roleId?: string; secretId?: string } | null>(null);
   const [initialPolicies, setInitialPolicies] = React.useState("");
+  const [loaded, setLoaded] = React.useState<Record<string, unknown> | null>(null);
   const rolePath = (r: string) => `auth/${mountPath(mount)}/role/${r}`;
   const canEdit = useCanEdit((roles.data ?? []).map(rolePath));
-  const busy = load.isPending || create.isPending;
+  const submit = useSubmitOnce();
+  const busy = load.isPending || create.isPending || submit.saving;
 
-  function openDialog(role: string | null, rolePolicies: string) {
+  function openDialog(role: string | null, data: Record<string, unknown> | null) {
+    const rolePolicies = roleFormValues(APPROLE_EDIT_FIELDS, data).token_policies ?? "";
+    setLoaded(data);
     setEditing(role);
     setName(role ?? "");
     setPolicies(rolePolicies);
@@ -587,7 +623,7 @@ function ApproleConfig({ mount }: { mount: string }) {
   function editRole(r: string) {
     return load
       .mutateAsync(r)
-      .then((data) => openDialog(r, roleFormValues(APPROLE_EDIT_FIELDS, data).token_policies ?? ""))
+      .then((data) => openDialog(r, data))
       .catch(toastError);
   }
 
@@ -595,7 +631,7 @@ function ApproleConfig({ mount }: { mount: string }) {
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium">Roles</h3>
-        <Button size="sm" variant="outline" onClick={() => openDialog(null, "")} disabled={busy || roles.isLoading}>
+        <Button size="sm" variant="outline" onClick={() => openDialog(null, null)} disabled={busy || roles.isLoading}>
           <Plus /> Add role
         </Button>
       </div>
@@ -679,19 +715,23 @@ function ApproleConfig({ mount }: { mount: string }) {
           />
           <form
             className="flex flex-col gap-4"
-            onSubmit={async (e) => {
-              e.preventDefault();
+            onSubmit={submit.run(async () => {
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              if (!editing && nameTaken((await roles.refetch()).data ?? roles.data, name.trim())) {
-                return setError(`Role "${name.trim()}" already exists`);
+              if (!editing) {
+                const list = await roles.refetch();
+                if (list.isError && list.data) return setError(LIST_CHECK_FAILED);
+                if (nameTaken(list.data, name.trim())) return setError(`Role "${name.trim()}" already exists`);
               }
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
                 if (editing) {
                   const body = newPolicies ? { token_policies: newPolicies } : {};
-                  await reread(load, editing, { fields: APPROLE_EDIT_FIELDS, body, initial: { token_policies: initialPolicies } }, roles.refetch);
+                  await reread(load, editing, { fields: APPROLE_EDIT_FIELDS, body, before: loaded }, () => {
+                    setOpen(false);
+                    void roles.refetch();
+                  });
                 }
                 // Settings not shown here are kept by the update.
                 await create.mutateAsync({ name: name.trim(), policies: newPolicies });
@@ -699,7 +739,7 @@ function ApproleConfig({ mount }: { mount: string }) {
               } catch (err) {
                 setError(errMsg(err));
               }
-            }}
+            })}
           >
             <Field label="Role name">
               <Input
@@ -1006,9 +1046,11 @@ function RolesPanel({
   const [name, setName] = React.useState("");
   const [vals, setVals] = React.useState<Record<string, string>>({});
   const [initial, setInitial] = React.useState<Record<string, string>>({});
+  const [loaded, setLoaded] = React.useState<Record<string, unknown> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const canEdit = useCanEdit((roles.data ?? []).map((r) => `auth/${mountPath(mount)}/${spec.base}/${r}`));
-  const busy = load.isPending || create.isPending;
+  const submit = useSubmitOnce();
+  const busy = load.isPending || create.isPending || submit.saving;
 
   function addRole() {
     // Prefer the OPENBAO_UI_PUBLIC_URL override so a manually-created
@@ -1036,6 +1078,7 @@ function RolesPanel({
         setName(r);
         setVals(values);
         setInitial(values);
+        setLoaded(data);
         setError(null);
         setOpen(true);
       })
@@ -1094,19 +1137,23 @@ function RolesPanel({
           />
           <form
             className="flex flex-col gap-3"
-            onSubmit={async (e) => {
-              e.preventDefault();
+            onSubmit={submit.run(async () => {
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              if (!editing && nameTaken((await roles.refetch()).data ?? roles.data, name.trim())) {
-                return setError(`"${name.trim()}" already exists`);
+              if (!editing) {
+                const list = await roles.refetch();
+                if (list.isError && list.data) return setError(LIST_CHECK_FAILED);
+                if (nameTaken(list.data, name.trim())) return setError(`"${name.trim()}" already exists`);
               }
               try {
                 // Fields not shown here are kept by the update.
                 let body = buildBody(spec.fields, vals, editing ? initial : undefined);
                 if (editing) {
-                  const current = await reread(load, editing, { fields: spec.fields, body, initial }, roles.refetch);
+                  const current = await reread(load, editing, { fields: spec.fields, body, before: loaded }, () => {
+                    setOpen(false);
+                    void roles.refetch();
+                  });
                   const kept = (spec.keep ?? []).filter((k) => current?.[k] != null).map((k) => [k, current[k]]);
                   body = { ...Object.fromEntries(kept), ...body };
                 }
@@ -1115,7 +1162,7 @@ function RolesPanel({
               } catch (err) {
                 setError(errMsg(err));
               }
-            }}
+            })}
           >
             <Field label="Name">
               <Input

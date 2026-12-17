@@ -64,16 +64,22 @@ describe("buildBody", () => {
 });
 
 describe("conflictingFields", () => {
-  const initial = { token_policies: "reader, admin", user_claim: "sub" };
+  const before = { token_policies: ["reader", "admin"], user_claim: "sub" };
   it("flags an edited field that changed on the server since the dialog opened", () => {
     const body = { token_policies: ["reader", "admin", "audit"] };
-    expect(conflictingFields(fields, body, initial, { token_policies: ["reader"], user_claim: "sub" })).toEqual([
+    expect(conflictingFields(fields, body, before, { token_policies: ["reader"], user_claim: "sub" })).toEqual([
+      "Token policies",
+    ]);
+  });
+  it("compares raw values, not their comma-joined form text", () => {
+    const body = { token_policies: ["a", "b", "c"] };
+    expect(conflictingFields(fields, body, { token_policies: ["a", "b"] }, { token_policies: ["a, b"] })).toEqual([
       "Token policies",
     ]);
   });
   it("ignores server changes to fields the edit doesn't touch, and unchanged ones", () => {
     const body = { user_claim: "email" };
-    expect(conflictingFields(fields, body, initial, { token_policies: ["reader"], user_claim: "sub" })).toEqual([]);
+    expect(conflictingFields(fields, body, before, { token_policies: ["reader"], user_claim: "sub" })).toEqual([]);
   });
 });
 
