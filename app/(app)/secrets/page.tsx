@@ -112,7 +112,7 @@ function ManagedSecrets() {
     setDeleteProjectError(null);
     if (!canDeleteNow()) {
       setDeleteProjectError(
-        "Environments are still loading or couldn't all be listed, so nothing was deleted. Try again in a moment.",
+        "Environments are still loading or couldn't all be listed, so nothing was deleted. Close this dialog and try again once every environment is listed.",
       );
       return;
     }

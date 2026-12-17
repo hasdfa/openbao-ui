@@ -38,7 +38,8 @@ export default function ProjectsPage() {
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   // Covers useMounts failing while label-only cards still render; with unlisted envs the notice says it.
   const showBlockedReason = !isLoading && !complete && unlisted.length === 0 && projects.length > 0;
-  const blockedBy = complete ? undefined : unlisted.length ? UNLISTED_NOTICE_ID : "delete-blocked-reason";
+  const blockedBy = complete ? undefined : unlisted.length ? UNLISTED_NOTICE_ID : showBlockedReason ? "delete-blocked-reason" : undefined;
+  const unlistedBy = new Map(unlisted.map((u) => [u.mount, u]));
 
   return (
     <div className="mx-auto max-w-5xl p-8">
@@ -147,21 +148,20 @@ export default function ProjectsPage() {
               <div className="flex flex-wrap items-center gap-1.5">
                 {kvMounts.map((env) => {
                   const present = a.envs.includes(env.mount);
-                  const miss = present ? undefined : unlisted.find((u) => u.mount === env.mount);
+                  const miss = present ? undefined : unlistedBy.get(env.mount);
+                  let suffix = present ? "" : " — missing";
+                  let title: string | undefined;
+                  if (miss?.denied) {
+                    suffix = " — no access";
+                    title = `Your token can't list ${envName(env.mount)}`;
+                  } else if (miss) {
+                    suffix = " — unavailable";
+                    title = `Couldn't list ${envName(env.mount)}: ${miss.detail}`;
+                  }
                   return (
-                    <Badge
-                      key={env.mount}
-                      variant={present ? "outline" : "muted"}
-                      title={
-                        !miss
-                          ? undefined
-                          : miss.denied
-                            ? `Your token can't list ${envName(env.mount)}`
-                            : `Couldn't list ${envName(env.mount)}: ${miss.detail}`
-                      }
-                    >
+                    <Badge key={env.mount} variant={present ? "outline" : "muted"} title={title}>
                       {envName(env.mount)}
-                      {present ? "" : miss ? (miss.denied ? " — no access" : " — unavailable") : " — missing"}
+                      {suffix}
                     </Badge>
                   );
                 })}
@@ -216,7 +216,7 @@ export default function ProjectsPage() {
           setDeleteError(null);
           if (!canDeleteNow()) {
             setDeleteError(
-              "Environments are still loading or couldn't all be listed, so nothing was deleted. Try again in a moment.",
+              "Environments are still loading or couldn't all be listed, so nothing was deleted. Close this dialog and try again once every environment is listed.",
             );
             return;
           }

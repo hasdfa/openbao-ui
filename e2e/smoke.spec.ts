@@ -847,7 +847,6 @@ test("secrets: an environment the token can't list is reported, and project dele
       const writes: string[] = [];
       const record = (r: { method(): string; url(): string }) => {
         const url = new URL(r.url());
-        if (url.pathname.includes("/api/project-credentials")) return;
         if (["DELETE", "PUT"].includes(r.method()) || url.pathname.includes(`/metadata/${project}`)) {
           writes.push(`${r.method()} ${url.pathname}`);
         }

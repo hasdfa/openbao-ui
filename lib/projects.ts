@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { onlineManager, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { API_BASE } from "@/lib/base-path";
@@ -80,6 +80,8 @@ export async function discoverProjects(kvMounts: KvMount[], namespace: string): 
 
 /** Reads the cache, not the last render: true only when mounts and discovery are settled, successful and complete. */
 export function projectsDeletable(qc: QueryClient, namespace: string): boolean {
+  // Offline, the mutation would pause and run on reconnect before discovery refetches.
+  if (!onlineManager.isOnline()) return false;
   const mounts = qc.getQueryState<Record<string, UiMount>>(["mounts", namespace]);
   if (mounts?.status !== "success" || mounts.fetchStatus !== "idle") return false;
   const d = qc.getQueryState<Discovery>(foldersKey(namespace, kvMountsOf(mounts.data)));

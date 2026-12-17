@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/bao-client", async (importOriginal) => ({
@@ -124,13 +124,12 @@ describe("discoverProjects", () => {
   });
 
   it("rethrows a 401 so the session goes to sign-in", async () => {
+    const expired = new BaoError(401, ["expired"]);
     byPath({
       "dev/metadata": devKeys,
-      "prod/metadata": () => { throw new BaoError(401, ["expired"]); },
+      "prod/metadata": () => { throw expired; },
     });
-    const err = await discoverProjects(two, "ns").catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(BaoError);
-    expect((err as BaoError).status).toBe(401);
+    await expect(discoverProjects(two, "ns")).rejects.toBe(expired);
   });
 
   it("lists a v1 mount at its root", async () => {
@@ -173,6 +172,17 @@ describe("projectsDeletable", () => {
     const qc = seeded();
     qc.setQueryData(key("dev:2:kv_dev,prod:2:kv_prod"), discovery([]));
     expect(projectsDeletable(qc, "ns")).toBe(true);
+  });
+
+  it("is false while offline, so a delete can't queue until reconnect", () => {
+    const qc = seeded();
+    qc.setQueryData(key("dev:2:kv_dev,prod:2:kv_prod"), discovery([]));
+    onlineManager.setOnline(false);
+    try {
+      expect(projectsDeletable(qc, "ns")).toBe(false);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("is false while any mount is unlisted", () => {

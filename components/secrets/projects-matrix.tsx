@@ -94,6 +94,7 @@ export function ProjectsMatrix({
   onIssue: (project: string) => void;
   onGrant: (project: string) => void;
 }) {
+  const unlistedBy = new Map(unlisted.map((u) => [u.mount, u]));
   if (kvMounts.length === 0) {
     return (
       <EmptyState
@@ -169,7 +170,7 @@ export function ProjectsMatrix({
               </td>
               {kvMounts.map((env) => {
                 const present = project.envs.includes(env.mount);
-                const miss = present ? undefined : unlisted.find((u) => u.mount === env.mount);
+                const miss = present ? undefined : unlistedBy.get(env.mount);
                 return (
                   <td key={env.mount} className="px-3 py-3 align-middle">
                     {miss ? (
