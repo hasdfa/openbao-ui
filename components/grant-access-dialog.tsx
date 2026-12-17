@@ -16,7 +16,9 @@ import {
   type AccessRole,
   type EnvSelector,
 } from "@/lib/access-roles";
-import { useSealStatus } from "@/lib/system";
+import { baoFetch } from "@/lib/bao-client";
+import { useNamespace } from "@/lib/namespace";
+import { useSealStatus, type SealStatus } from "@/lib/system";
 
 const LEVELS: AccessLevel[] = ["viewer", "editor", "admin"];
 
@@ -33,6 +35,7 @@ export function GrantAccessDialog({
 }) {
   const apply = useApplyAccessRole();
   const seal = useSealStatus();
+  const { namespace } = useNamespace();
   const listRoots = seal.data ? supportsListFilter(seal.data.version) : false;
 
   const [name, setName] = React.useState(initial?.name ?? initialProject ?? "");
@@ -80,12 +83,14 @@ export function GrantAccessDialog({
     setSubmitting(true);
     try {
       if (targets.some((t) => t.envPath === undefined)) {
-        const fresh = await seal.refetch();
-        if (fresh.status !== "success" || !fresh.data) {
+        // A direct read: the query would serve a cached version, or pause while offline.
+        const fresh = await baoFetch<SealStatus | null>({ path: "sys/seal-status", namespace }).catch(() => null);
+        if (!fresh) {
           setError("Could not read the OpenBao version; try again");
           return;
         }
-        if (supportsListFilter(fresh.data.version) !== listRoots) {
+        if (supportsListFilter(fresh.version) !== listRoots) {
+          void seal.refetch();
           setError("The policy preview changed with the server version; review it and submit again");
           return;
         }
@@ -107,22 +112,25 @@ export function GrantAccessDialog({
         onClose={onClose}
       />
       <form className="flex flex-col gap-4" onSubmit={submit}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Role name">
-            <Input value={name} onChange={(e) => setName(e.target.value)} className="font-mono" placeholder="payments-prod-viewer" autoFocus disabled={!!initial} />
+        {/* Locked while submitting, so the preview always shows the policy being written. */}
+        <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Role name">
+              <Input value={name} onChange={(e) => setName(e.target.value)} className="font-mono" placeholder="payments-prod-viewer" autoFocus disabled={!!initial} />
+            </Field>
+            <Field label="Access level">
+              <Segmented options={LEVELS} value={level} onChange={(v) => setLevel(v as AccessLevel)} />
+            </Field>
+          </div>
+
+          <Field label="Description (optional)">
+            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this grants" />
           </Field>
-          <Field label="Access level">
-            <Segmented options={LEVELS} value={level} onChange={(v) => setLevel(v as AccessLevel)} />
-          </Field>
-        </div>
 
-        <Field label="Description (optional)">
-          <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this grants" />
-        </Field>
+          <EnvScopePicker initial={initial?.env} onChange={setEnv} />
 
-        <EnvScopePicker initial={initial?.env} onChange={setEnv} />
-
-        <PathPicker mount={targets[0]?.mount} envPath={targets[0]?.envPath} value={paths} onChange={setPaths} />
+          <PathPicker mount={targets[0]?.mount} envPath={targets[0]?.envPath} value={paths} onChange={setPaths} />
+        </fieldset>
 
         {/* live policy preview */}
         <div className="flex flex-col gap-1">
