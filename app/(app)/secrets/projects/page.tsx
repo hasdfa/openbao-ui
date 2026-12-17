@@ -38,7 +38,7 @@ export default function ProjectsPage() {
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   // Covers useMounts failing while label-only cards still render; with unlisted envs the notice says it.
   const showBlockedReason = !isLoading && !complete && unlisted.length === 0 && projects.length > 0;
-  const blockedBy = complete ? undefined : unlisted.length ? UNLISTED_NOTICE_ID : showBlockedReason ? "delete-blocked-reason" : undefined;
+  const blockedBy = complete ? undefined : unlisted.length ? UNLISTED_NOTICE_ID : "delete-blocked-reason";
   const unlistedBy = new Map(unlisted.map((u) => [u.mount, u]));
 
   return (
@@ -216,7 +216,7 @@ export default function ProjectsPage() {
           setDeleteError(null);
           if (!canDeleteNow()) {
             setDeleteError(
-              "Environments are still loading or couldn't all be listed, so nothing was deleted. Close this dialog and try again once every environment is listed.",
+              "You're offline or not every environment has been listed, so nothing was deleted. Close this dialog and try again once you're online and every environment is listed.",
             );
             return;
           }

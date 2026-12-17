@@ -210,7 +210,7 @@ describe("projectsDeletable", () => {
 
   it("is false when a mount changed KV version since discovery", () => {
     const qc = seeded(kv2("kv_new"));
-    qc.setQueryData(key("dev:2:kv_dev,prod:1:kv_old"), discovery([]));
+    qc.setQueryData(key("dev:2:kv_dev,prod:1:kv_new"), discovery([]));
     expect(projectsDeletable(qc, "ns")).toBe(false);
   });
 
