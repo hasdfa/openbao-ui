@@ -434,13 +434,18 @@ function useAddGuard() {
     // The backend lowercases the name; capabilities-self matches the literal path.
     const key = name.toLowerCase();
     const path = pathFor(key);
+    let caps: string[] | undefined;
     try {
-      const caps = (await qc.fetchQuery({ ...pathCapsQuery(namespace, [path]), staleTime: 0 }))[path];
-      if (allows(caps, ["create"]) && !allows(caps, ["update"])) return null;
+      caps = (await qc.fetchQuery({ ...pathCapsQuery(namespace, [path]), staleTime: 0 }))[path];
+    } catch {
+      return CHECK_FAILED;
+    }
+    if (allows(caps, ["create"]) && !allows(caps, ["update"])) return null;
+    try {
       await load.mutateAsync(key);
       return `"${name}" already exists`;
     } catch (err) {
-      return err instanceof BaoError && err.status === 404 ? null : CHECK_FAILED;
+      return err instanceof BaoError && err.status === 404 ? null : CHECK_FAILED; // only the target's 404 means free
     }
   };
 }
@@ -570,7 +575,7 @@ function UserpassConfig({ mount }: { mount: string }) {
                   });
                 }
                 await create.mutateAsync({
-                  username: name,
+                  username: editing ?? name.toLowerCase(), // the path the Add guard checked
                   password: editing ? password || undefined : password,
                   policies: newPolicies,
                 });
@@ -763,7 +768,7 @@ function ApproleConfig({ mount }: { mount: string }) {
                   });
                 }
                 // Settings not shown here are kept by the update.
-                await create.mutateAsync({ name: name.trim(), policies: newPolicies });
+                await create.mutateAsync({ name: editing ?? name.trim().toLowerCase(), policies: newPolicies });
                 setOpen(false);
               } catch (err) {
                 setError(errMsg(err));
@@ -1197,7 +1202,7 @@ function RolesPanel({
                   const kept = (spec.keep ?? []).filter((k) => current?.[k] != null).map((k) => [k, current[k]]);
                   body = { ...Object.fromEntries(kept), ...body };
                 }
-                await create.mutateAsync({ name: name.trim(), body });
+                await create.mutateAsync({ name: editing ?? name.trim().toLowerCase(), body });
                 setOpen(false);
               } catch (err) {
                 setError(errMsg(err));
