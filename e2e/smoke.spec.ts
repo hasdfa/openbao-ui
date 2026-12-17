@@ -791,6 +791,113 @@ test("secrets: projects view + register a new project", async ({ page }) => {
   await expect(page.getByRole("button", { name: "New secret here" })).toBeVisible();
 });
 
+test("secrets: an environment the token can't list is reported, and project delete is blocked", async ({ page }) => {
+  test.setTimeout(90_000); // five sign-ins and two mounts of setup
+  const id = Date.now();
+  const ok = `ok${id}`;
+  const no = `no${id}`;
+  const project = `p${id}`;
+  const password = `pw-${id}`;
+  const signIn = async (user?: string) => {
+    await page.context().clearCookies();
+    await page.goto("/ui2/login");
+    if (user) {
+      await page.selectOption("#method", "userpass");
+      await page.fill("#username", user);
+      await page.fill("#password", password);
+    } else {
+      await page.fill("#token", TOKEN);
+    }
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  };
+
+  await signIn();
+  try {
+    for (const mount of [ok, no]) {
+      await bao(page, "POST", `sys/mounts/${mount}`, { type: "kv", options: { version: "2" } });
+      await bao(page, "POST", `${mount}/data/${project}/db`, { data: { PASSWORD: "x" } });
+    }
+    await bao(page, "POST", "sys/auth/userpass", { type: "userpass" }, [400]); // 400: already enabled
+    const policies = {
+      nolist: `path "${ok}/*" { capabilities = ["read", "list"] }\npath "${no}/data/*" { capabilities = ["read"] }`,
+      all: `path "${ok}/*" { capabilities = ["read", "list"] }\npath "${no}/*" { capabilities = ["read", "list"] }`,
+    };
+    for (const [name, policy] of Object.entries(policies)) {
+      await bao(page, "POST", `sys/policies/acl/${name}-${id}`, { policy });
+      await bao(page, "POST", `auth/userpass/users/${name}-${id}`, { password, token_policies: `${name}-${id}` });
+    }
+    // The notice sits behind the modal confirm dialog, so find it by id rather than by role.
+    const notice = page.locator("#unlisted-envs-notice");
+    const deleteBtn = page.getByRole("button", { name: `Delete ${project}`, exact: true });
+
+    // Part 1: a token that may read `no` but not list it sees the gap, and can't delete.
+    await signIn(`nolist-${id}`);
+    await page.goto("/ui2/secrets");
+    await expect(notice).toContainText("Couldn't list 1 of 2");
+    await expect(notice).toContainText(`${no} — no list access`);
+    const row = page.getByRole("row").filter({ hasText: project });
+    await expect(row).toContainText("No access");
+    await expect(row.getByRole("link", { name: "Add" })).toHaveCount(0);
+    await expect(deleteBtn).toBeDisabled();
+
+    await page.goto("/ui2/secrets/projects");
+    await expect(notice).toContainText("Couldn't list 1 of 2");
+    // Other label-only projects on the shared stack get the same badge; check this project's card.
+    const card = page.getByRole("listitem").filter({ has: page.getByText(project, { exact: true }) });
+    await expect(card).toContainText(`${no} — no access`);
+    await expect(deleteBtn).toBeDisabled();
+
+    // Part 2: the listing fails while the confirm dialog is open; confirm must not delete.
+    await signIn(`all-${id}`);
+    await page.clock.install();
+    const rootList = (url: URL) =>
+      url.pathname.endsWith(`/api/bao/${no}/metadata`) && url.searchParams.get("list") === "true";
+    for (const path of ["/ui2/secrets", "/ui2/secrets/projects"]) {
+      await page.goto(path);
+      await expect(deleteBtn).toBeEnabled();
+      await deleteBtn.click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+
+      await page.route(rootList, (route) =>
+        route.fulfill({ status: 403, contentType: "application/json", body: '{"errors":["permission denied"]}' }),
+      );
+      const denied = page.waitForResponse((r) => rootList(new URL(r.url())));
+      // Past staleTime, then a reconnect: TanStack refetches stale queries on `online`.
+      await page.clock.fastForward("00:06");
+      await page.context().setOffline(true);
+      await page.context().setOffline(false);
+      await denied;
+      await expect(notice).toContainText("Couldn't list 1 of 2");
+
+      const writes: string[] = [];
+      const record = (r: { method(): string; url(): string }) => {
+        const url = new URL(r.url());
+        if (["DELETE", "PUT"].includes(r.method()) || url.pathname.includes(`/metadata/${project}`)) {
+          writes.push(`${r.method()} ${url.pathname}`);
+        }
+      };
+      page.on("request", record);
+      await dialog.getByRole("textbox").fill(project);
+      await dialog.getByRole("button", { name: "Delete project" }).click();
+      await expect(dialog).toContainText("nothing was deleted");
+      page.off("request", record);
+      expect(writes).toEqual([]);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+      await page.unroute(rootList);
+    }
+  } finally {
+    await signIn();
+    for (const mount of [ok, no]) await bao(page, "DELETE", `sys/mounts/${mount}`);
+    for (const name of ["nolist", "all"]) {
+      await bao(page, "DELETE", `auth/userpass/users/${name}-${id}`);
+      await bao(page, "DELETE", `sys/policies/acl/${name}-${id}`);
+    }
+  }
+});
+
 test("auth: Google sign-in wizard renders", async ({ page }) => {
   await page.goto("/");
   await page.fill("#token", TOKEN);
