@@ -11,6 +11,7 @@ import { ColorDot, LabelEditor } from "@/components/label-editor";
 import { NewProjectDialog } from "@/components/new-project-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { UNLISTED_NOTICE_ID, UnlistedEnvsNotice } from "@/components/secrets/projects-matrix";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { secretsHref } from "@/lib/secrets-href";
 
 export default function ProjectsPage() {
-  const { projects, isLoading, kvMounts } = useProjects();
+  const { projects, isLoading, kvMounts, unlisted, complete, retry, canDeleteNow } = useProjects();
   const { data: labels } = useLabels();
   const accessRoles = useAccessRoles();
   const projectCreds = useProjectCredentials();
@@ -35,6 +36,9 @@ export default function ProjectsPage() {
   const [editing, setEditing] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState<ProjectInfo | null>(null);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  // Covers useMounts failing while label-only cards still render; with unlisted envs the notice says it.
+  const showBlockedReason = !isLoading && !complete && unlisted.length === 0 && projects.length > 0;
+  const blockedBy = complete ? undefined : unlisted.length ? UNLISTED_NOTICE_ID : "delete-blocked-reason";
 
   return (
     <div className="mx-auto max-w-5xl p-8">
@@ -60,6 +64,18 @@ export default function ProjectsPage() {
         }
       />
 
+      <UnlistedEnvsNotice
+        unlisted={unlisted}
+        total={kvMounts.length}
+        envName={envName}
+        onRetry={() => void retry()}
+      />
+      {showBlockedReason ? (
+        <p id="delete-blocked-reason" className="mb-4 text-sm text-muted-foreground">
+          Project delete is off until every environment has been listed.
+        </p>
+      ) : null}
+
       {isLoading ? (
         <ul className="grid gap-3 sm:grid-cols-2">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -69,13 +85,13 @@ export default function ProjectsPage() {
             </li>
           ))}
         </ul>
-      ) : projects.length === 0 ? (
+      ) : projects.length === 0 && unlisted.length === 0 ? (
         <EmptyState
           icon={Package}
           title="No projects yet"
           description="Projects are top-level folders inside your environments (e.g. payments/). Add one, or create a secret under a new folder."
         />
-      ) : (
+      ) : projects.length === 0 ? null : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {projects.map((a) => (
             <li
@@ -93,7 +109,8 @@ export default function ProjectsPage() {
                     {a.label?.label ? <Badge variant="muted" className="font-mono">{a.project}</Badge> : null}
                   </div>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {a.label?.description || `${a.envs.length || "no"} environment${a.envs.length === 1 ? "" : "s"}`}
+                    {a.label?.description ||
+                      `${a.envs.length || "no"} ${unlisted.length ? "confirmed " : ""}environment${a.envs.length === 1 ? "" : "s"}`}
                   </p>
                 </div>
                 <div className="flex shrink-0">
@@ -115,6 +132,8 @@ export default function ProjectsPage() {
                     className="size-11 text-muted-foreground hover:text-destructive md:size-9"
                     title="Delete project"
                     aria-label={`Delete ${a.project}`}
+                    disabled={!complete}
+                    aria-describedby={blockedBy}
                     onClick={() => {
                       setDeleteError(null);
                       setDeleting(a);
@@ -126,15 +145,26 @@ export default function ProjectsPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {kvMounts.map((env) => (
-                  <Badge
-                    key={env.mount}
-                    variant={a.envs.includes(env.mount) ? "outline" : "muted"}
-                  >
-                    {envName(env.mount)}
-                    {a.envs.includes(env.mount) ? "" : " — missing"}
-                  </Badge>
-                ))}
+                {kvMounts.map((env) => {
+                  const present = a.envs.includes(env.mount);
+                  const miss = present ? undefined : unlisted.find((u) => u.mount === env.mount);
+                  return (
+                    <Badge
+                      key={env.mount}
+                      variant={present ? "outline" : "muted"}
+                      title={
+                        !miss
+                          ? undefined
+                          : miss.denied
+                            ? `Your token can't list ${envName(env.mount)}`
+                            : `Couldn't list ${envName(env.mount)}: ${miss.detail}`
+                      }
+                    >
+                      {envName(env.mount)}
+                      {present ? "" : miss ? (miss.denied ? " — no access" : " — unavailable") : " — missing"}
+                    </Badge>
+                  );
+                })}
                 {kvMounts.length === 0 ? (
                   <span className="text-xs text-muted-foreground">No environments</span>
                 ) : null}
@@ -184,6 +214,12 @@ export default function ProjectsPage() {
         onConfirm={async () => {
           if (!deleting) return;
           setDeleteError(null);
+          if (!canDeleteNow()) {
+            setDeleteError(
+              "Environments are still loading or couldn't all be listed, so nothing was deleted. Try again in a moment.",
+            );
+            return;
+          }
           try {
             await remove.mutateAsync({
               project: deleting.project,

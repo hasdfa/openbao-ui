@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyRound, Package, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { KeyRound, Lock, Package, Pencil, Plus, RotateCw, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
@@ -8,15 +8,72 @@ import { ColorDot } from "@/components/label-editor";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { type ProjectInfo, type KvMount } from "@/lib/projects";
+import { type ProjectInfo, type KvMount, type UnlistedEnv } from "@/lib/projects";
 import { cn } from "@/lib/utils";
 import { secretsHref } from "@/lib/secrets-href";
 
 const iconBtn = "size-11 shrink-0 text-muted-foreground md:size-9";
 
+export const UNLISTED_NOTICE_ID = "unlisted-envs-notice";
+
+/** Environments whose root couldn't be listed: a 403 is muted, a real failure is red. */
+export function UnlistedEnvsNotice({
+  unlisted,
+  total,
+  envName,
+  onRetry,
+}: {
+  unlisted: UnlistedEnv[];
+  total: number;
+  envName: (mount: string) => string;
+  onRetry: () => void;
+}) {
+  if (unlisted.length === 0) return null;
+  const failed = unlisted.some((u) => !u.denied);
+  return (
+    <div
+      id={UNLISTED_NOTICE_ID}
+      role="alert"
+      className={cn(
+        "mb-4 flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm",
+        failed ? "border-destructive/40 text-destructive" : "border-border bg-muted/40",
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">
+          Couldn&apos;t list {unlisted.length} of {total} environment{total === 1 ? "" : "s"}. Projects in
+          them may be missing, and project delete is off until they can be listed.
+        </p>
+        <ul className="mt-1.5 flex flex-col gap-1">
+          {unlisted.map((u) => (
+            <li
+              key={u.mount}
+              className={cn("flex items-start gap-1.5", u.denied && "text-muted-foreground")}
+            >
+              {u.denied ? (
+                <Lock className="mt-0.5 size-3.5 shrink-0" />
+              ) : (
+                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+              )}
+              <span className="min-w-0 break-words">
+                {envName(u.mount)} — {u.denied ? "no list access" : u.detail}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={onRetry}>
+        <RotateCw /> Retry
+      </Button>
+    </div>
+  );
+}
+
 export function ProjectsMatrix({
   projects,
   kvMounts,
+  unlisted,
+  deleteBlocked,
   envName,
   envColor,
   onCreate,
@@ -27,6 +84,8 @@ export function ProjectsMatrix({
 }: {
   projects: ProjectInfo[];
   kvMounts: KvMount[];
+  unlisted: UnlistedEnv[];
+  deleteBlocked: boolean;
   envName: (mount: string) => string;
   envColor: (mount: string) => string | null;
   onCreate: () => void;
@@ -45,6 +104,8 @@ export function ProjectsMatrix({
     );
   }
   if (projects.length === 0) {
+    // The notice above already says the inventory is incomplete; "No projects yet" would be a claim.
+    if (unlisted.length > 0) return null;
     return (
       <EmptyState
         icon={Package}
@@ -108,9 +169,25 @@ export function ProjectsMatrix({
               </td>
               {kvMounts.map((env) => {
                 const present = project.envs.includes(env.mount);
+                const miss = present ? undefined : unlisted.find((u) => u.mount === env.mount);
                 return (
                   <td key={env.mount} className="px-3 py-3 align-middle">
-                    {present ? (
+                    {miss ? (
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-2 text-sm",
+                          miss.denied ? "text-muted-foreground" : "text-destructive",
+                        )}
+                        title={
+                          miss.denied
+                            ? `Your token can't list ${envName(env.mount)}`
+                            : `Couldn't list ${envName(env.mount)}: ${miss.detail}`
+                        }
+                      >
+                        {miss.denied ? <Lock className="size-3.5" /> : <TriangleAlert className="size-3.5" />}
+                        {miss.denied ? "No access" : "Unavailable"}
+                      </span>
+                    ) : present ? (
                       <Link
                         href={secretsHref(env.mount, project.project)}
                         className={buttonVariants({ size: "sm", variant: "outline" })}
@@ -170,6 +247,8 @@ export function ProjectsMatrix({
                     className={cn(iconBtn, "hover:text-destructive")}
                     title="Delete project"
                     aria-label={`Delete ${project.project}`}
+                    disabled={deleteBlocked}
+                    aria-describedby={deleteBlocked && unlisted.length ? UNLISTED_NOTICE_ID : undefined}
                     onClick={() => onDelete(project)}
                   >
                     <Trash2 />

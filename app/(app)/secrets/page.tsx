@@ -11,7 +11,7 @@ import { LabelEditor } from "@/components/label-editor";
 import { NewProjectDialog } from "@/components/new-project-dialog";
 import { NewEnvironmentDialog } from "@/components/new-environment-dialog";
 import { PageHeader } from "@/components/page-header";
-import { ProjectsMatrix } from "@/components/secrets/projects-matrix";
+import { ProjectsMatrix, UnlistedEnvsNotice } from "@/components/secrets/projects-matrix";
 import { SUPPORTED, destinationFor, engineMeta, isKv } from "@/components/secrets/engines";
 import { EnvironmentRail } from "@/components/secrets/environment-rail";
 import { RawEngines } from "@/components/secrets/raw-engines";
@@ -34,7 +34,15 @@ export default function SecretsPage() {
 function ManagedSecrets() {
   const { data: mounts, isLoading, isError } = useMounts();
   const { data: labels } = useLabels();
-  const { projects, isLoading: projectsLoading, kvMounts } = useProjects();
+  const {
+    projects,
+    isLoading: projectsLoading,
+    kvMounts,
+    unlisted,
+    complete,
+    retry,
+    canDeleteNow,
+  } = useProjects();
   const can = useCan();
   const accessRoles = useAccessRoles();
   const projectCreds = useProjectCredentials();
@@ -102,6 +110,12 @@ function ManagedSecrets() {
   async function confirmDeleteProject() {
     if (!deletingProject) return;
     setDeleteProjectError(null);
+    if (!canDeleteNow()) {
+      setDeleteProjectError(
+        "Environments are still loading or couldn't all be listed, so nothing was deleted. Try again in a moment.",
+      );
+      return;
+    }
     try {
       const present = kvMounts.filter((env) => deletingProject.envs.includes(env.mount));
       await deleteProject.mutateAsync({ project: deletingProject.project, envs: present });
@@ -165,12 +179,20 @@ function ManagedSecrets() {
                 Open a cell to browse, or add the project where it is missing.
               </p>
             </div>
+            <UnlistedEnvsNotice
+              unlisted={unlisted}
+              total={kvMounts.length}
+              envName={envName}
+              onRetry={() => void retry()}
+            />
             {projectsLoading ? (
               <Skeleton className="h-40 w-full rounded-xl" />
             ) : (
               <ProjectsMatrix
                 projects={projects}
                 kvMounts={kvMounts}
+                unlisted={unlisted}
+                deleteBlocked={!complete}
                 envName={envName}
                 envColor={envColor}
                 onCreate={() => setCreatingProject(true)}
