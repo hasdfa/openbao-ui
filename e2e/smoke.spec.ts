@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 
 const TOKEN = process.env.E2E_TOKEN ?? "root";
 
@@ -603,6 +603,97 @@ test("secrets: create a new environment (KV mount + label) in one step", async (
   await confirm.locator("#confirm-input").fill(mount);
   await confirm.getByRole("button", { name: "Disable environment" }).click();
   await expect(page.getByText("Billing Prod")).toHaveCount(0);
+});
+
+test("secrets: a failed label write after the mount is created retries only the label", async ({ page }) => {
+  const mount = `labelfail${Date.now()}`;
+  const capPath = `sys/mounts/${mount}`;
+  let mountPosts = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === `/ui2/api/bao/${capPath}`) mountPosts++;
+  });
+
+  await signIn(page);
+  let labelPuts = 0;
+  await page.route("**/ui2/api/labels", async (route) => {
+    if (route.request().method() === "PUT" && ++labelPuts === 1) {
+      await route.fulfill({ status: 500, json: { errors: ["label store unavailable"] } });
+    } else {
+      await route.continue();
+    }
+  });
+  // Hold the dialog's own check (exactly this one path), so the submit runs before it answers.
+  let heldChecks = 0;
+  let heldRequest: Request | undefined;
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route("**/ui2/api/bao/sys/capabilities-self", async (route) => {
+    const paths: string[] = route.request().postDataJSON()?.paths ?? [];
+    if (paths.length === 1 && paths[0] === capPath) {
+      heldChecks++;
+      heldRequest = route.request();
+      await held;
+      await route.fulfill({ status: 200, json: { data: { [capPath]: ["deny"], capabilities: ["deny"] } } });
+    } else {
+      await route.continue();
+    }
+  });
+
+  try {
+    await page.goto("/ui2/secrets");
+    await page.getByRole("button", { name: "New environment" }).click();
+    const dialog = page.getByRole("dialog");
+    const form = dialog.locator("form");
+    await dialog.getByPlaceholder("prod", { exact: true }).fill(mount);
+    await dialog.getByPlaceholder("Production").fill("Label Fail");
+    await expect.poll(() => heldChecks).toBe(1);
+    await dialog.getByRole("button", { name: "Create environment" }).click();
+
+    await expect(
+      dialog.getByText(
+        `Environment ${mount}/ was created. We couldn't confirm its display settings were saved: label store unavailable`,
+      ),
+    ).toBeVisible();
+    await expect(dialog.getByPlaceholder("prod", { exact: true })).toBeDisabled();
+    // the check is still held, yet the form no longer waits on it
+    await expect(form).toHaveAttribute("aria-busy", "false");
+    const retry = form.getByRole("button", { name: "Save display settings" });
+    await expect(retry).toBeVisible();
+    await expect(form.getByRole("button", { name: "Close" })).toBeVisible();
+
+    // a late denial for the created path neither shows nor blocks the retry
+    release();
+    // wait until the browser has the denial, so the next assertions see it
+    const heldResponse = await heldRequest?.response();
+    expect(heldResponse?.status()).toBe(200);
+    await heldResponse?.finished();
+    await expect(dialog.getByText("not allowed to create an environment")).toHaveCount(0);
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("listitem").filter({ hasText: `${mount}/` })).toContainText("Label Fail");
+    expect(heldChecks).toBe(1);
+    expect(mountPosts).toBe(1);
+    expect(labelPuts).toBe(2);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    // attempt both cleanups, so one failure does not leave the other behind
+    const failures: unknown[] = [];
+    await bao(page, "DELETE", capPath, undefined, [404]).catch((e: unknown) => failures.push(e));
+    const labelStatus = await page.evaluate(
+      async (ref) =>
+        (
+          await fetch("/ui2/api/labels", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ scope: "environment", ref }),
+          })
+        ).status,
+      `${mount}/`,
+    );
+    if (labelStatus >= 300) failures.push(`PUT labels -> ${labelStatus}`);
+    expect(failures).toEqual([]);
+  }
 });
 
 test("secrets: ?new=1 deep-link auto-opens the New environment dialog", async ({ page }) => {
