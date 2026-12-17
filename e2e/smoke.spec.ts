@@ -745,12 +745,13 @@ test("secrets: environment actions follow the token's mount capabilities", async
     expect(failed).toBe(2);
   } finally {
     await signIn(page);
-    for (const m of [opsa, opsb]) await bao(page, "DELETE", `sys/mounts/${m}`);
-    for (const name of ["envop", "envview"]) {
-      await bao(page, "DELETE", `auth/userpass/users/${name}-${id}`);
-      await bao(page, "DELETE", `sys/policies/acl/${name}-${id}`);
-    }
-    if (enabledUserpass) await bao(page, "DELETE", "sys/auth/userpass");
+    const cleanup = [`sys/mounts/${opsa}`, `sys/mounts/${opsb}`];
+    for (const name of ["envop", "envview"]) cleanup.push(`auth/userpass/users/${name}-${id}`, `sys/policies/acl/${name}-${id}`);
+    if (enabledUserpass) cleanup.push("sys/auth/userpass");
+    // attempt every delete, so one failure does not leave credentials behind
+    const failures: unknown[] = [];
+    for (const path of cleanup) await bao(page, "DELETE", path).catch((e: unknown) => failures.push(e));
+    expect(failures).toEqual([]);
   }
 });
 
