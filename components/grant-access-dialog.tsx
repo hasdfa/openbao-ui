@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { EnvScopePicker, Segmented } from "@/components/env-selector";
@@ -16,7 +17,8 @@ import {
   type AccessRole,
   type EnvSelector,
 } from "@/lib/access-roles";
-import { baoFetch } from "@/lib/bao-client";
+import { baoFetch, BaoError } from "@/lib/bao-client";
+import { toLogin } from "@/lib/login-redirect";
 import { useNamespace } from "@/lib/namespace";
 import { useSealStatus, type SealStatus } from "@/lib/system";
 
@@ -36,6 +38,7 @@ export function GrantAccessDialog({
   const apply = useApplyAccessRole();
   const seal = useSealStatus();
   const { namespace } = useNamespace();
+  const qc = useQueryClient();
   const listRoots = seal.data ? supportsListFilter(seal.data.version) : false;
 
   const [name, setName] = React.useState(initial?.name ?? initialProject ?? "");
@@ -84,13 +87,16 @@ export function GrantAccessDialog({
     try {
       if (targets.some((t) => t.envPath === undefined)) {
         // A direct read: the query would serve a cached version, or pause while offline.
-        const fresh = await baoFetch<SealStatus | null>({ path: "sys/seal-status", namespace }).catch(() => null);
+        const fresh = await baoFetch<SealStatus | null>({ path: "sys/seal-status", namespace }).catch((err) => {
+          if (err instanceof BaoError && err.status === 401) toLogin();
+          return null;
+        });
         if (!fresh) {
           setError("Could not read the OpenBao version; try again");
           return;
         }
         if (supportsListFilter(fresh.version) !== listRoots) {
-          void seal.refetch();
+          qc.setQueryData(["seal-status", namespace], fresh);
           setError("The policy preview changed with the server version; review it and submit again");
           return;
         }

@@ -94,6 +94,8 @@ export function useApplyAccessRole() {
   const save = useSaveAccessRoles();
   return useMutation({
     meta: { success: "Access role applied", silentError: true },
+    // Fail offline instead of pausing: a paused grant would apply on reconnect, unseen.
+    networkMode: "always",
     // `listRoots` lets a caller that showed a preview write exactly that policy.
     mutationFn: async (vars: { role: AccessRole; listRoots?: boolean }) => {
       const { role } = vars;
