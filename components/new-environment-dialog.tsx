@@ -66,6 +66,9 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
     caps.fetchStatus === "idle" &&
     !!answer?.length &&
     !allows(answer, ["update"]);
+  // A valid path whose answer has not landed yet: tests and assistive tech wait on this.
+  const checking = !invalidMount(mount, raw) && (checked !== mount || caps.fetchStatus === "fetching");
+  const deniedId = React.useId();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -105,7 +108,7 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
         }
         onClose={onClose}
       />
-      <form className="flex flex-col gap-4" onSubmit={submit}>
+      <form className="flex flex-col gap-4" onSubmit={submit} aria-busy={checking || pending}>
         <Field label={raw ? "Mount path" : "Name (mount path)"}>
           <Input
             value={path}
@@ -113,13 +116,17 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
             className="font-mono"
             placeholder={raw ? "secret" : "prod"}
             autoFocus
+            aria-describedby={deniedId}
           />
-          {denied ? (
-            <p className="text-sm text-destructive">
-              {raw ? "This token is not allowed to enable an engine at " : "This token is not allowed to create an environment named "}
-              <span className="font-mono">{raw ? `${mount}/` : mount}</span>.
-            </p>
-          ) : null}
+          {/* Always mounted (empty cancels the gap) so screen readers announce the reason. */}
+          <p id={deniedId} role="status" className="text-sm text-destructive empty:-mt-2">
+            {denied ? (
+              <>
+                {raw ? "This token is not allowed to enable an engine at " : "This token is not allowed to create an environment named "}
+                <span className="font-mono">{raw ? `${mount}/` : mount}</span>.
+              </>
+            ) : null}
+          </p>
         </Field>
 
         {raw ? null : (
