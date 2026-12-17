@@ -35,15 +35,32 @@ export function cliEnvironment(addr: string, namespace?: string) {
  * policy, an AppRole bound to it, and the role_id / secret_id the app logs in
  * with. The consumption side is covered by buildSnippets(auth: "approle").
  */
-export function buildAppRoleSetup(opts: { mount: string; path: string; v2: boolean; role?: string }): string {
+// FNV-1a 64-bit over UTF-8 bytes; first 12 hex characters (48 bits).
+function fnv1a64(s: string) {
+  let h = 0xcbf29ce484222325n;
+  for (const b of new TextEncoder().encode(s)) h = ((h ^ BigInt(b)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  return h.toString(16).padStart(16, "0").slice(0, 12);
+}
+
+// Readable prefix + hash of the exact (mount, path): unique across mounts and paths,
+// valid for the AppRole route, and never equal to a legacy guide name (always has a ".").
+function identityName(mount: string, path: string) {
+  const readable = `${mount}/${path}`.toLowerCase().split("/")
+    .map((s) => s.replace(/[^a-z0-9_]+/g, "-").replace(/^-+|-+$/g, ""))
+    .filter(Boolean).join(".").slice(0, 48).replace(/[.-]+$/, "");
+  return `${readable || "app"}.${fnv1a64(JSON.stringify([mount, path]))}`;
+}
+
+export function buildAppRoleSetup(opts: { mount: string; path: string; v2: boolean }): string {
   const mount = clean(opts.mount) || "secret";
   const path = clean(opts.path) || "app/config";
-  const role =
-    (opts.role || path.split("/")[0] || "app").replace(/[^a-zA-Z0-9_-]/g, "-") || "app";
+  const role = identityName(mount, path);
+  const policy = `${role}-read`;
   return `# Run once as an admin to mint a machine identity for your service.
+# Names come from ${JSON.stringify(`${mount}/${path}`)}; re-running updates this identity.
 
 # 1) A policy granting read on just this secret (least privilege):
-bao policy write ${role}-read - <<'EOF'
+bao policy write ${policy} - <<'EOF'
 path ${hclString(opts.v2 ? `${mount}/data/${path}` : `${mount}/${path}`)} {
   capabilities = ["read"]
 }${opts.v2 ? `
@@ -57,7 +74,7 @@ bao auth enable approle 2>/dev/null || true
 
 # 3) Create a role bound to that policy, issuing short-lived tokens:
 bao write auth/approle/role/${role} \\
-  token_policies="${role}-read" \\
+  token_policies="${policy}" \\
   token_ttl=1h token_max_ttl=4h secret_id_ttl=24h
 
 # 4) Hand these two values to your app (env vars / secret manager / CI):
