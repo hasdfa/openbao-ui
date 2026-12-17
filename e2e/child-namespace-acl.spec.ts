@@ -52,6 +52,7 @@ test.afterEach(async ({ page }) => {
 });
 
 test("capability-gated navigation follows child-namespace grants", async ({ page }) => {
+  test.setTimeout(60_000); // two full UI sign-ins; ~30s against a cold `next dev`
   const ts = Date.now();
   const ns = `acl-nav-${ts}`;
   const rootPolicy = `aclnav-${ts}`;
@@ -69,16 +70,24 @@ test("capability-gated navigation follows child-namespace grants", async ({ page
 
   for (const { token, namespace } of [{ token: control, namespace: "" }, { token: child, namespace: ns }]) {
     await ok(page, "POST", "auth/logout");
+    const forNs = (ns: string, path: string) => page.waitForResponse(async (res) =>
+      res.url().includes(path) && ((await res.request().headerValue("x-vault-namespace")) ?? "") === ns);
+    // The login form is usable only once hydrated and its methods loaded: they may
+    // fold the token form under "Other ways to sign in" (an unauth OIDC mount).
+    let methods = forNs("", "/api/auth/methods");
     await page.goto("/ui2/login");
+    await methods;
     if (namespace) {
+      methods = forNs(namespace, "/api/auth/methods");
       await page.getByRole("button", { name: "Choose a namespace…" }).click();
       await page.getByLabel("Namespace", { exact: true }).fill(namespace);
+      await methods;
     }
+    const other = page.getByRole("button", { name: "Other ways to sign in" });
+    if (await other.isVisible()) await other.click();
     await page.fill("#token", token);
-    const acl = page.waitForResponse(async (res) =>
-      res.url().includes("/sys/internal/ui/resultant-acl") &&
-      ((await res.request().headerValue("x-vault-namespace")) ?? "") === namespace);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    const acl = forNs(namespace, "/sys/internal/ui/resultant-acl");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     expect((await acl).status()).toBe(200);
 
     // The gate is optimistic while the ACL loads: Operations (sys/audit, not granted)
