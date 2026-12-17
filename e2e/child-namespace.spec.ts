@@ -22,7 +22,8 @@ test.afterEach(async ({ page }, testInfo) => {
   const ns = created;
   created = undefined;
   await page.goto("/ui2/login");
-  expect(await call(page, "auth/login", "POST", { method: "token", token: TOKEN })).toBe(200);
+  // Login can 502 while OpenBao is busy; retry so a transient error does not skip the cleanup.
+  await expect.poll(() => call(page, "auth/login", "POST", { method: "token", token: TOKEN }), { timeout: 30_000 }).toBe(200);
   const path = `bao/sys/namespaces/${ns}`;
   // OpenBao deletes namespaces asynchronously, so resend DELETE (retrying 5xx) until GET is 404.
   await expect.poll(async () => {
