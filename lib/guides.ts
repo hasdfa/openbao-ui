@@ -29,12 +29,6 @@ export function cliEnvironment(addr: string, namespace?: string) {
   return `export BAO_ADDR=${shellString(addr)}\n${scope}`;
 }
 
-/**
- * Admin-side commands to create an **app identity** (an AppRole) — the answer to
- * "how does my service get a token in production?". Produces a scoped read
- * policy, an AppRole bound to it, and the role_id / secret_id the app logs in
- * with. The consumption side is covered by buildSnippets(auth: "approle").
- */
 // FNV-1a 64-bit over UTF-8 bytes; first 12 hex characters (48 bits).
 function fnv1a64(s: string) {
   let h = 0xcbf29ce484222325n;
@@ -42,8 +36,8 @@ function fnv1a64(s: string) {
   return h.toString(16).padStart(16, "0").slice(0, 12);
 }
 
-// Readable prefix + hash of the exact (mount, path): unique across mounts and paths,
-// valid for the AppRole route, and never equal to a legacy guide name (always has a ".").
+// Readable prefix + hash of the exact (mount, path), so case and segment boundaries still differ.
+// Valid for the AppRole route, and never equal to a legacy guide name (always has a ".").
 function identityName(mount: string, path: string) {
   const readable = `${mount}/${path}`.toLowerCase().split("/")
     .map((s) => s.replace(/[^a-z0-9_]+/g, "-").replace(/^-+|-+$/g, ""))
@@ -51,6 +45,12 @@ function identityName(mount: string, path: string) {
   return `${readable || "app"}.${fnv1a64(JSON.stringify([mount, path]))}`;
 }
 
+/**
+ * Admin-side commands to create an **app identity** (an AppRole) — the answer to
+ * "how does my service get a token in production?". Produces a scoped read
+ * policy, an AppRole bound to it, and the role_id / secret_id the app logs in
+ * with. The consumption side is covered by buildSnippets(auth: "approle").
+ */
 export function buildAppRoleSetup(opts: { mount: string; path: string; v2: boolean }): string {
   const mount = clean(opts.mount) || "secret";
   const path = clean(opts.path) || "app/config";

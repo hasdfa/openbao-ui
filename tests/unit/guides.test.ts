@@ -142,7 +142,7 @@ describe("buildAppRoleSetup", () => {
 
   it("names the role and policy after the mount and path", () => {
     const { setup, role, policy } = names("staging", "app/config");
-    expect(role).toMatch(/^staging\.app\.config\.[0-9a-f]{12}$/);
+    expect(role).toBe("staging.app.config.c4fd724c21ee");
     expect(policy).toBe(`${role}-read`);
     expect(setup).toContain(`token_policies="${policy}"`);
     expect(setup).toContain(`auth/approle/role/${role}/role-id`);
@@ -175,16 +175,22 @@ describe("buildAppRoleSetup", () => {
   it("pins the hash (UTF-8 bytes, zero-padded hex)", () => {
     expect(names("prod", "app/db").role).toBe("prod.app.db.0ef54cf18cf7");
     expect(names("日本", "秘密").role).toBe("app.737259b8a2a3");
-    expect(names("staging", "app/config").role).toBe("staging.app.config.c4fd724c21ee");
   });
 
   it.each(odd)("produces a valid, bounded, non-legacy name for %s / %s", (mount, path) => {
     const { role, policy } = names(mount, path);
     expect(role).toMatch(/^\w(?:[\w.-]*\w)?$/);
     expect(role.length).toBeLessThanOrEqual(61);
+    expect(policy).toBe(`${role}-read`);
     expect(policy.length).toBeLessThanOrEqual(66);
     expect(role).toContain(".");
     expect(role).not.toMatch(/^[a-z0-9_-]+$/);
+  });
+
+  it("keeps a newline in the path inside the script comment", () => {
+    const { setup } = names("prod", "a\nrm -rf x");
+    expect(setup).toContain('# Names come from "prod/a\\nrm -rf x"; re-running updates this identity.\n');
+    expect(setup).not.toMatch(/^rm -rf/m);
   });
 
   it("defaults an empty path to app/config", () => {
@@ -194,10 +200,8 @@ describe("buildAppRoleSetup", () => {
   });
 
   it("names do not depend on the KV version", () => {
-    expect(names("prod", "app/config", false)).toMatchObject({
-      role: names("prod", "app/config").role,
-      policy: names("prod", "app/config").policy,
-    });
+    const { role, policy } = names("prod", "app/config");
+    expect(names("prod", "app/config", false)).toMatchObject({ role, policy });
   });
 });
 
