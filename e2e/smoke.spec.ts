@@ -717,8 +717,7 @@ test("secrets: environment actions follow the token's mount capabilities", async
 
     // a pending or failed check does not block: OpenBao answers the submit instead
     let failed = 0;
-    let release = () => {};
-    const held = new Promise<void>((r) => (release = r));
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     await page.route("**/ui2/api/bao/sys/capabilities-self", async (route) => {
       if ((route.request().postDataJSON()?.paths ?? []).includes(`sys/mounts/denied2${id}`)) {
         if (++failed === 1) await held;
