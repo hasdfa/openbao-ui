@@ -6,6 +6,10 @@ export const SUPPORTED = new Set([
   "kv", "generic", "transit", "pki", "ssh", "database", "cubbyhole", "identity", "system",
 ]);
 
+// In a child namespace OpenBao reports its built-ins as ns_cubbyhole, ns_identity, ns_system.
+export const engineType = (type: string) =>
+  type === "ns_cubbyhole" || type === "ns_identity" || type === "ns_system" ? type.slice(3) : type;
+
 export const isKv = (type: string) => type === "kv" || type === "generic";
 
 export function destinationFor(type: string, name: string) {

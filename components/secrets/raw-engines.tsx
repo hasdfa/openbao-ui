@@ -7,7 +7,7 @@ import * as React from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { NewEnvironmentDialog } from "@/components/new-environment-dialog";
 import { PageHeader } from "@/components/page-header";
-import { SUPPORTED, destinationFor, engineMeta, isKv } from "@/components/secrets/engines";
+import { SUPPORTED, destinationFor, engineMeta, engineType, isKv } from "@/components/secrets/engines";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -80,8 +80,9 @@ export function RawEngines() {
         <ul className="divide-y rounded-xl border bg-card shadow-sm">
           {engines.map(([path, info]) => {
             const name = path.replace(/\/$/, "");
-            const supported = SUPPORTED.has(info.type);
-            const { icon: Icon, blurb } = engineMeta(info.type);
+            const type = engineType(info.type);
+            const supported = SUPPORTED.has(type);
+            const { icon: Icon, blurb } = engineMeta(type);
             const row = (
               <div className="flex items-center gap-3 px-3 py-2.5">
                 <Icon className="size-4 shrink-0 text-muted-foreground" />
@@ -104,7 +105,7 @@ export function RawEngines() {
               <li key={path} className="flex items-center gap-1 p-1">
                 {supported ? (
                   <Link
-                    href={destinationFor(info.type, name)}
+                    href={destinationFor(type, name)}
                     className="min-w-0 flex-1 rounded-lg transition-colors duration-150 hover:bg-accent"
                   >
                     {row}

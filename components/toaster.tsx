@@ -86,7 +86,7 @@ export function Toaster() {
             }
           }}
           className={cn(
-            "pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-card p-3 text-sm shadow-lg duration-300 ease-out animate-in fade-in-0 slide-in-from-bottom-4 data-[state=closed]:duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-bottom-2",
+            "pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-card p-3 text-sm shadow-lg duration-300 ease-out animate-in fade-in-0 slide-in-from-bottom-4 data-[state=closed]:duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-bottom-2 data-[state=closed]:fill-mode-forwards",
             t.kind === "error" ? "border-destructive/40" : "border-emerald-500/40",
           )}
         >
