@@ -24,14 +24,12 @@ test.afterEach(async ({ page }, testInfo) => {
   await page.goto("/ui2/login");
   expect(await call(page, "auth/login", "POST", { method: "token", token: TOKEN })).toBe(200);
   const path = `bao/sys/namespaces/${ns}`;
-  const first = await call(page, path, "DELETE");
-  expect(first === 404 || (first >= 200 && first < 300), `DELETE returned ${first}`).toBe(true);
-  // OpenBao deletes namespaces asynchronously; resend until it is gone.
+  // OpenBao deletes namespaces asynchronously, so resend DELETE (retrying 5xx) until GET is 404.
   await expect.poll(async () => {
-    const status = await call(page, path);
-    if (status !== 404) await call(page, path, "DELETE");
-    return status;
-  }, { timeout: 30_000, intervals: [500, 1_000, 2_000] }).toBe(404);
+    const del = await call(page, path, "DELETE");
+    if (del >= 400 && del < 500 && del !== 404) return `DELETE ${del}`;
+    return `GET ${await call(page, path)}`;
+  }, { timeout: 30_000, intervals: [500, 1_000, 2_000] }).toBe("GET 404");
 });
 
 test("built-in mounts of a child namespace link where they do in root", async ({ page }) => {
