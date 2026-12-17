@@ -413,27 +413,34 @@ function useSubmitOnce() {
 
 const CHECK_FAILED = "Couldn't check whether this name is already taken. Try again.";
 
-/** Add must not overwrite: refresh the list first. Without list access, Add
- *  goes ahead only if the token can't update the target (create-only), since
- *  OpenBao then refuses to write over an existing name. */
+/** Add must not overwrite: an upsert to an existing name resets it. The list
+ *  may be denied or filtered (list_scan_response_keys_filter_path), so a name
+ *  it doesn't show is only free if the token can't update it (create-only:
+ *  OpenBao refuses the overwrite) or a read of it says 404. */
 function useAddGuard() {
   const qc = useQueryClient();
   const { namespace } = useNamespace();
   return async (
     refetch: () => Promise<{ data?: string[]; error: unknown }>,
+    load: RoleLoader,
     name: string,
-    path: string,
+    pathFor: (name: string) => string,
   ): Promise<string | null> => {
     // One path segment: "a/b" or ".." would write somewhere other than the check looked.
     if (name.includes("/") || name === "." || name === "..") return `"${name}" can't contain "/" or be "." or ".."`;
     const list = await refetch();
-    if (!list.error) return nameTaken(list.data, name) ? `"${name}" already exists` : null;
-    if (!(list.error instanceof BaoError && list.error.status === 403)) return CHECK_FAILED;
+    if (!list.error && nameTaken(list.data, name)) return `"${name}" already exists`;
+    if (list.error && !(list.error instanceof BaoError && list.error.status === 403)) return CHECK_FAILED;
+    // The backend lowercases the name; capabilities-self matches the literal path.
+    const key = name.toLowerCase();
+    const path = pathFor(key);
     try {
-      const caps = await qc.fetchQuery(pathCapsQuery(namespace, [path]));
-      return allows(caps[path], ["update"]) ? CHECK_FAILED : null;
-    } catch {
-      return CHECK_FAILED;
+      const caps = (await qc.fetchQuery({ ...pathCapsQuery(namespace, [path]), staleTime: 0 }))[path];
+      if (allows(caps, ["create"]) && !allows(caps, ["update"])) return null;
+      await load.mutateAsync(key);
+      return `"${name}" already exists`;
+    } catch (err) {
+      return err instanceof BaoError && err.status === 404 ? null : CHECK_FAILED;
     }
   };
 }
@@ -550,7 +557,7 @@ function UserpassConfig({ mount }: { mount: string }) {
               // Writing a user is an upsert: a new name is created, an edited
               // one is updated (an empty password keeps the current one).
               // check a fresh list: someone may have added the name since it loaded
-              const blocked = editing ? null : await addGuard(users.refetch, name, userPath(name));
+              const blocked = editing ? null : await addGuard(users.refetch, load, name, userPath);
               if (blocked) return setError(blocked);
               // an edit sends only what changed, so it can't undo someone else's change
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
@@ -744,7 +751,7 @@ function ApproleConfig({ mount }: { mount: string }) {
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              const blocked = editing ? null : await addGuard(roles.refetch, name.trim(), rolePath(name.trim()));
+              const blocked = editing ? null : await addGuard(roles.refetch, load, name.trim(), rolePath);
               if (blocked) return setError(blocked);
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
@@ -1077,7 +1084,8 @@ function RolesPanel({
   const [initial, setInitial] = React.useState<Record<string, string>>({});
   const [loaded, setLoaded] = React.useState<Record<string, unknown> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const canEdit = useCanEdit((roles.data ?? []).map((r) => `auth/${mountPath(mount)}/${spec.base}/${r}`));
+  const rolePath = (r: string) => `auth/${mountPath(mount)}/${spec.base}/${r}`;
+  const canEdit = useCanEdit((roles.data ?? []).map(rolePath));
   const submit = useSubmitOnce();
   const addGuard = useAddGuard();
   const busy = load.isPending || create.isPending || submit.saving;
@@ -1128,7 +1136,7 @@ function RolesPanel({
           <li key={r} className="flex items-center justify-between px-3 py-2 text-sm">
             <span className="font-mono">{r}</span>
             <div className="flex items-center gap-1">
-              {canEdit(`auth/${mountPath(mount)}/${spec.base}/${r}`) ? (
+              {canEdit(rolePath(r)) ? (
                 <Button variant="ghost" size="icon" title="Edit" disabled={busy} onClick={() => { del.reset(); editRole(r); }}>
                   <Pencil />
                 </Button>
@@ -1160,7 +1168,12 @@ function RolesPanel({
       />
 
       {open ? (
-        <Dialog open onClose={() => setOpen(false)} className="max-w-lg" dismissible={!busy}>
+        <Dialog
+          open
+          onClose={() => setOpen(false)}
+          className="max-h-[min(90dvh,calc(100dvh-2rem))] max-w-lg overflow-y-auto"
+          dismissible={!busy}
+        >
           <DialogHeader
             title={editing ? `Edit ${editing}` : spec.addLabel}
             onClose={() => setOpen(false)}
@@ -1171,7 +1184,7 @@ function RolesPanel({
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              const blocked = editing ? null : await addGuard(roles.refetch, name.trim(), `auth/${mountPath(mount)}/${spec.base}/${name.trim()}`);
+              const blocked = editing ? null : await addGuard(roles.refetch, load, name.trim(), rolePath);
               if (blocked) return setError(blocked);
               try {
                 // Fields not shown here are kept by the update.
