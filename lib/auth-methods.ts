@@ -111,6 +111,7 @@ export function useCreateUserpassUser(mount: string) {
 export function useUserpassUser(mount: string) {
   const { namespace } = useNamespace();
   return useMutation({
+    meta: { silentError: true }, // callers report: a toast on open, the dialog on save
     mutationFn: async (username: string) => {
       const res = await baoFetch<{ data: Record<string, unknown> }>({
         path: `auth/${m(mount)}/users/${username}`,
@@ -178,6 +179,7 @@ export function useCreateApproleRole(mount: string) {
 export function useApproleRole(mount: string) {
   const { namespace } = useNamespace();
   return useMutation({
+    meta: { silentError: true }, // callers report: a toast on open, the dialog on save
     mutationFn: async (name: string) => {
       const res = await baoFetch<{ data: Record<string, unknown> }>({
         path: `auth/${m(mount)}/role/${name}`,
@@ -368,6 +370,7 @@ export function useDeleteAuthRole(mount: string, base: string) {
 export function useAuthRole(mount: string, base: string) {
   const { namespace } = useNamespace();
   return useMutation({
+    meta: { silentError: true }, // callers report: a toast on open, the dialog on save
     mutationFn: async (name: string) => {
       const res = await baoFetch<{ data: Record<string, unknown> }>({
         path: `auth/${m(mount)}/${base}/${name}`,

@@ -15,6 +15,7 @@ import { DetailPane, ListDetail, ListPane } from "@/components/list-detail";
 import { allows, usePathCaps } from "@/lib/acl";
 import { buildBody, roleFormValues, type FieldSpec } from "@/lib/auth-forms";
 import { BaoError } from "@/lib/bao-client";
+import { toast } from "@/lib/toast";
 import { useTransport } from "@/lib/transport-context";
 import { oidcCallbackUrl, useUiConfig } from "@/lib/ui-config";
 import {
@@ -355,8 +356,23 @@ const splitList = (v: string) => v.split(",").map((p) => p.trim()).filter(Boolea
 function useCanEdit(paths: string[]) {
   const caps = usePathCaps(paths);
   return (path: string) =>
-    !!caps.data && allows(caps.data[path], ["read"]) && allows(caps.data[path], ["update"]);
+    caps.isSuccess && allows(caps.data[path], ["read"]) && allows(caps.data[path], ["update"]);
 }
+
+type RoleLoader = { mutateAsync: (name: string) => Promise<Record<string, unknown>> };
+
+/** Re-read right before an edit is saved, so carried-over values are current
+ *  and the upsert can't recreate something deleted in the meantime. */
+async function reread(load: RoleLoader, name: string) {
+  try {
+    return await load.mutateAsync(name);
+  } catch (err) {
+    if (err instanceof BaoError && err.status === 404) throw new Error(`"${name}" no longer exists`);
+    throw err;
+  }
+}
+
+const toastError = (err: unknown) => toast.error(errMsg(err));
 
 // --- userpass: users ---
 const USERPASS_EDIT_FIELDS: FieldSpec[] = [
@@ -402,7 +418,7 @@ function UserpassConfig({ mount }: { mount: string }) {
     return load
       .mutateAsync(u)
       .then((data) => openDialog(u, roleFormValues(USERPASS_EDIT_FIELDS, data).token_policies ?? ""))
-      .catch(() => {}); // the failed read already surfaces as a toast
+      .catch(toastError);
   }
 
   return (
@@ -423,7 +439,7 @@ function UserpassConfig({ mount }: { mount: string }) {
                   <Pencil />
                 </Button>
               ) : null}
-              <Button variant="ghost" size="icon" title="Delete" onClick={() => { del.reset(); setRemoving(u); }}>
+              <Button variant="ghost" size="icon" title="Delete" disabled={busy} onClick={() => { del.reset(); setRemoving(u); }}>
                 <Trash2 />
               </Button>
             </div>
@@ -450,7 +466,7 @@ function UserpassConfig({ mount }: { mount: string }) {
       />
 
       {open ? (
-        <Dialog open onClose={close}>
+        <Dialog open onClose={close} dismissible={!create.isPending}>
           <DialogHeader
             title={editing ? `Edit user ${editing}` : "Add user"}
             onClose={close}
@@ -470,6 +486,7 @@ function UserpassConfig({ mount }: { mount: string }) {
                 return;
               }
               try {
+                if (editing) await reread(load, editing);
                 await create.mutateAsync({
                   username: name,
                   password: editing ? password || undefined : password,
@@ -506,7 +523,7 @@ function UserpassConfig({ mount }: { mount: string }) {
             </Field>
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">
-              <DialogCancel onClose={close} />
+              <DialogCancel onClose={close} disabled={create.isPending} />
               <Button type="submit" disabled={create.isPending}>{editing ? "Save" : "Add"}</Button>
             </div>
           </form>
@@ -553,7 +570,7 @@ function ApproleConfig({ mount }: { mount: string }) {
     return load
       .mutateAsync(r)
       .then((data) => openDialog(r, roleFormValues(APPROLE_EDIT_FIELDS, data).token_policies ?? ""))
-      .catch(() => {}); // the failed read already surfaces as a toast
+      .catch(toastError);
   }
 
   return (
@@ -594,7 +611,7 @@ function ApproleConfig({ mount }: { mount: string }) {
                   <Pencil />
                 </Button>
               ) : null}
-              <Button variant="ghost" size="icon" title="Delete" onClick={() => { del.reset(); setRemoving(r); }}>
+              <Button variant="ghost" size="icon" title="Delete" disabled={busy} onClick={() => { del.reset(); setRemoving(r); }}>
                 <Trash2 />
               </Button>
             </div>
@@ -651,6 +668,7 @@ function ApproleConfig({ mount }: { mount: string }) {
               // Writing a role is an upsert: adding an existing name would overwrite it.
               if (!editing && nameTaken(roles.data, name.trim())) return setError(`Role "${name.trim()}" already exists`);
               try {
+                if (editing) await reread(load, editing);
                 // Settings not shown here are kept by the update.
                 await create.mutateAsync({
                   name: name.trim(),
@@ -802,7 +820,7 @@ const FIELD_SPECS: Record<string, MethodSpec> = {
         { key: "allowed_redirect_uris", label: "Allowed redirect URIs", kind: "list" },
         { key: "role_type", label: "Role type", placeholder: "oidc or jwt" },
       ],
-      keep: ["role_type", "callback_mode", "oidc_disable_confirmation"],
+      keep: ["role_type", "bound_claims_type", "callback_mode", "oidc_disable_confirmation"],
     },
   },
   kubernetes: {
@@ -967,7 +985,6 @@ function RolesPanel({
   const [name, setName] = React.useState("");
   const [vals, setVals] = React.useState<Record<string, string>>({});
   const [initial, setInitial] = React.useState<Record<string, string>>({});
-  const [kept, setKept] = React.useState<Record<string, unknown>>({});
   const [error, setError] = React.useState<string | null>(null);
   const canEdit = useCanEdit((roles.data ?? []).map((r) => `auth/${mountPath(mount)}/${spec.base}/${r}`));
   const busy = load.isPending || create.isPending;
@@ -998,11 +1015,10 @@ function RolesPanel({
         setName(r);
         setVals(values);
         setInitial(values);
-        setKept(Object.fromEntries((spec.keep ?? []).filter((k) => data?.[k] != null).map((k) => [k, data[k]])));
         setError(null);
         setOpen(true);
       })
-      .catch(() => {}); // the failed read already surfaces as a toast
+      .catch(toastError);
   }
 
   return (
@@ -1023,7 +1039,7 @@ function RolesPanel({
                   <Pencil />
                 </Button>
               ) : null}
-              <Button variant="ghost" size="icon" title="Delete" onClick={() => { del.reset(); setRemoving(r); }}>
+              <Button variant="ghost" size="icon" title="Delete" disabled={busy} onClick={() => { del.reset(); setRemoving(r); }}>
                 <Trash2 />
               </Button>
             </div>
@@ -1065,12 +1081,13 @@ function RolesPanel({
               if (!editing && nameTaken(roles.data, name.trim())) return setError(`"${name.trim()}" already exists`);
               try {
                 // Fields not shown here are kept by the update.
-                await create.mutateAsync({
-                  name: name.trim(),
-                  body: editing
-                    ? { ...kept, ...buildBody(spec.fields, vals, initial) }
-                    : buildBody(spec.fields, vals),
-                });
+                let body = buildBody(spec.fields, vals, editing ? initial : undefined);
+                if (editing) {
+                  const current = await reread(load, editing);
+                  const kept = (spec.keep ?? []).filter((k) => current?.[k] != null).map((k) => [k, current[k]]);
+                  body = { ...Object.fromEntries(kept), ...body };
+                }
+                await create.mutateAsync({ name: name.trim(), body });
                 setOpen(false);
               } catch (err) {
                 setError(errMsg(err));
