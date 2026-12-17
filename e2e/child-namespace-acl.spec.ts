@@ -25,7 +25,7 @@ async function ok(page: Page, method: "POST" | "DELETE", path: string, body?: ob
 
 const rootLogin = (page: Page) => ok(page, "POST", "auth/login", { method: "token", token: TOKEN });
 
-// Filled in as each object is created, so cleanup removes only what exists.
+// What the afterEach cleanup must remove; the test fills it in as it goes.
 let created: { ns?: string; policy?: string; token?: string } = {};
 
 test.afterEach(async ({ page }) => {
