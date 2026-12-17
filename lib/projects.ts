@@ -1,12 +1,12 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { API_BASE } from "@/lib/base-path";
 import { deleteCredentialResources, type ProjectCredential } from "@/lib/project-credentials";
 import { baoFetch, BaoError } from "@/lib/bao-client";
-import { useMounts } from "@/lib/kv";
+import { useMounts, type UiMount } from "@/lib/kv";
 import { labelKey, useClearLabel, useLabels, useSetLabel, type Label } from "@/lib/labels";
 import { useNamespace } from "@/lib/namespace";
 
@@ -16,12 +16,74 @@ export type ProjectInfo = {
   envs: string[]; // KV mounts the project folder exists in
 };
 
-export type KvMount = { mount: string; v2: boolean };
+export type KvMount = { mount: string; v2: boolean; accessor?: string };
 
-function kvMountsOf(mounts: Record<string, { type: string; options?: Record<string, string> | null }> | undefined): KvMount[] {
+export type UnlistedEnv = { mount: string; denied: boolean; detail: string };
+
+function kvMountsOf(mounts: Record<string, UiMount> | undefined): KvMount[] {
   return Object.entries(mounts ?? {})
     .filter(([, v]) => v.type === "kv" || v.type === "generic")
-    .map(([p, v]) => ({ mount: p.replace(/\/$/, ""), v2: v.options?.version === "2" }));
+    .map(([p, v]) => ({
+      mount: p.replace(/\/$/, ""),
+      v2: v.options?.version === "2",
+      accessor: v.accessor,
+    }));
+}
+
+// The accessor changes when a mount is replaced at the same path, so a stale listing never matches it.
+function foldersKey(namespace: string, kvMounts: KvMount[]) {
+  return [
+    "project-folders",
+    namespace,
+    kvMounts.map((m) => `${m.mount}:${m.v2 ? 2 : 1}:${m.accessor ?? ""}`).join(","),
+  ];
+}
+
+type Discovery = { byProject: Map<string, string[]>; unlisted: UnlistedEnv[] };
+
+/** List every KV mount root. 404 is an empty mount, 401 is rethrown, any other failure is reported in `unlisted`. */
+export async function discoverProjects(kvMounts: KvMount[], namespace: string): Promise<Discovery> {
+  const byProject = new Map<string, string[]>();
+  const unlisted: UnlistedEnv[] = [];
+  await Promise.all(
+    kvMounts.map(async ({ mount, v2 }) => {
+      let keys: string[];
+      try {
+        const res = await baoFetch<{ data: { keys: string[] } }>({
+          path: v2 ? `${mount}/metadata` : `${mount}`,
+          namespace,
+          list: true,
+        });
+        keys = res.data?.keys ?? [];
+      } catch (err) {
+        if (err instanceof BaoError && err.status === 404) return;
+        if (err instanceof BaoError && err.status === 401) throw err;
+        if (err instanceof BaoError && err.status === 403) {
+          unlisted.push({ mount, denied: true, detail: err.errors.join(", ") });
+        } else {
+          unlisted.push({ mount, denied: false, detail: err instanceof Error ? err.message : "List failed" });
+        }
+        return;
+      }
+      for (const k of keys) {
+        if (!k.endsWith("/")) continue;
+        const project = k.replace(/\/$/, "");
+        const envs = byProject.get(project);
+        if (envs) envs.push(mount);
+        else byProject.set(project, [mount]);
+      }
+    }),
+  );
+  unlisted.sort((a, b) => a.mount.localeCompare(b.mount));
+  return { byProject, unlisted };
+}
+
+/** Reads the cache, not the last render: true only when mounts and discovery are settled, successful and complete. */
+export function projectsDeletable(qc: QueryClient, namespace: string): boolean {
+  const mounts = qc.getQueryState<Record<string, UiMount>>(["mounts", namespace]);
+  if (mounts?.status !== "success" || mounts.fetchStatus !== "idle") return false;
+  const d = qc.getQueryState<Discovery>(foldersKey(namespace, kvMountsOf(mounts.data)));
+  return d?.status === "success" && d.fetchStatus === "idle" && d.data?.unlisted.length === 0;
 }
 
 /**
@@ -30,40 +92,22 @@ function kvMountsOf(mounts: Record<string, { type: string; options?: Record<stri
  * color, owner) — including label-only projects that have no secrets yet.
  */
 export function useProjects() {
+  const qc = useQueryClient();
   const { namespace } = useNamespace();
-  const { data: mounts } = useMounts();
+  const mountsQuery = useMounts();
+  const mounts = mountsQuery.data;
   const { data: labels } = useLabels();
   const kvMounts = kvMountsOf(mounts);
 
   const discovery = useQuery({
-    queryKey: ["project-folders", namespace, kvMounts.map((m) => m.mount).join(",")],
+    queryKey: foldersKey(namespace, kvMounts),
     enabled: !!mounts,
-    queryFn: async (): Promise<Record<string, string[]>> => {
-      const byProject: Record<string, string[]> = {};
-      await Promise.all(
-        kvMounts.map(async ({ mount, v2 }) => {
-          try {
-            const res = await baoFetch<{ data: { keys: string[] } }>({
-              path: v2 ? `${mount}/metadata` : `${mount}`,
-              namespace,
-              list: true,
-            });
-            for (const k of res.data?.keys ?? []) {
-              if (k.endsWith("/")) (byProject[k.replace(/\/$/, "")] ??= []).push(mount);
-            }
-          } catch {
-            // unlistable / empty mount — skip
-          }
-        }),
-      );
-      return byProject;
-    },
+    queryFn: () => discoverProjects(kvMounts, namespace),
   });
 
   const projects = React.useMemo<ProjectInfo[]>(() => {
-    const byProject = discovery.data ?? {};
     const map = new Map<string, ProjectInfo>();
-    for (const [project, envs] of Object.entries(byProject)) {
+    for (const [project, envs] of discovery.data?.byProject ?? []) {
       map.set(project, {
         project,
         label: labels?.[labelKey("project", project)],
@@ -78,7 +122,17 @@ export function useProjects() {
     return Array.from(map.values()).sort((a, b) => a.project.localeCompare(b.project));
   }, [discovery.data, labels]);
 
-  return { projects, isLoading: discovery.isLoading, kvMounts };
+  const unlisted = discovery.data?.unlisted ?? [];
+  return {
+    projects,
+    // Pending counts as loading even while paused offline; a failed mounts query with no data does not.
+    isLoading: mountsQuery.isPending || (!!mounts && discovery.isPending),
+    kvMounts,
+    unlisted,
+    complete: mountsQuery.isSuccess && discovery.isSuccess && unlisted.length === 0,
+    retry: discovery.refetch,
+    canDeleteNow: () => projectsDeletable(qc, namespace),
+  };
 }
 
 /** Register a project by writing its label. Its folder appears in an environment
