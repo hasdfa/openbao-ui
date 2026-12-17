@@ -145,6 +145,7 @@ test("raw mode: Enable KV engine checks the typed path", async ({ page }) => {
     const res = await caps;
     expect(res.status()).toBe(200);
     expect((await res.json()).data[`sys/mounts/team${id}/x`]).toContain("update");
+    await expect(dialog.locator("form")).toHaveAttribute("aria-busy", "false"); // the answer has been applied
     await expect(submit).toBeEnabled();
     await expect(dialog.getByText("not allowed to enable an engine")).toHaveCount(0);
 
@@ -161,8 +162,11 @@ test("raw mode: Enable KV engine checks the typed path", async ({ page }) => {
     await dialog.getByRole("button", { name: "Cancel" }).click();
   } finally {
     await signInRoot();
-    await bao("DELETE", `auth/userpass/users/${user}`);
-    await bao("DELETE", `sys/policies/acl/${user}`);
-    if (userpass === 204) await bao("DELETE", "sys/auth/userpass");
+    // attempt every delete before asserting any, so one failure does not leave the rest behind
+    const cleanup = [`auth/userpass/users/${user}`, `sys/policies/acl/${user}`];
+    if (userpass === 204) cleanup.push("sys/auth/userpass");
+    const statuses: number[] = [];
+    for (const path of cleanup) statuses.push(await bao("DELETE", path));
+    expect(statuses).toEqual(cleanup.map(() => 204));
   }
 });

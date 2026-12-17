@@ -26,6 +26,22 @@ async function bao(
     [method, path, body === undefined ? null : JSON.stringify(body)] as const,
   );
   expect(status < 300 || alsoFine.includes(status), `${method} ${path} -> ${status}`).toBeTruthy();
+  return status;
+}
+
+/** Sign in afresh: with the root token, or as a userpass user. */
+async function signIn(page: Page, as?: { user: string; password: string }) {
+  await page.context().clearCookies();
+  await page.goto("/ui2/login");
+  if (as) {
+    await page.selectOption("#method", "userpass");
+    await page.fill("#username", as.user);
+    await page.fill("#password", as.password);
+  } else {
+    await page.fill("#token", TOKEN);
+  }
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 }
 
 // Smoke test of the Phase 2 happy path against a live stack:
@@ -202,18 +218,8 @@ test("kv: the fields table offers only what the token may do", async ({ page }) 
       token_policies: `${name}-${id}`,
     });
   }
-  const signIn = async (user: string) => {
-    await page.context().clearCookies();
-    await page.goto("/ui2/login");
-    await page.selectOption("#method", "userpass");
-    await page.fill("#username", user);
-    await page.fill("#password", password);
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  };
-
   // read-only: the value can be revealed, and nothing offers to change it
-  await signIn(`reader-${id}`);
+  await signIn(page, { user: `reader-${id}`, password });
   await page.goto(`/ui2/secrets/secret/${project}`);
   await page.getByRole("button", { name: "Show PORT" }).click();
   await expect(page.getByText("8080")).toBeVisible();
@@ -221,7 +227,7 @@ test("kv: the fields table offers only what the token may do", async ({ page }) 
   await expect(page.getByRole("button", { name: /^Add field/ })).toHaveCount(0);
 
   // list-only: the secret is named, its fields are not, and no read is even tried
-  await signIn(`lister-${id}`);
+  await signIn(page, { user: `lister-${id}`, password });
   const reads: string[] = [];
   page.on("request", (r) => {
     if (r.url().includes(`/api/bao/secret/data/${project}/`)) reads.push(r.url());
@@ -233,11 +239,7 @@ test("kv: the fields table offers only what the token may do", async ({ page }) 
   expect(reads).toEqual([]);
 
   // back as root: later tests share this instance, leave it as it was found
-  await page.context().clearCookies();
-  await page.goto("/ui2/login");
-  await page.fill("#token", TOKEN);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await signIn(page);
   await bao(page, "DELETE", `secret/metadata/${project}/config`);
   for (const name of ["reader", "lister"]) {
     await bao(page, "DELETE", `auth/userpass/users/${name}-${id}`);
@@ -626,19 +628,12 @@ test("secrets: environment actions follow the token's mount capabilities", async
   const id = Date.now();
   const [opsa, opsb] = [`opsa${id}`, `opsb${id}`];
   const password = `pw-${id}`;
-  const signIn = async (user: string | null) => {
-    await page.context().clearCookies();
-    await page.goto("/ui2/login");
-    if (user) {
-      await page.selectOption("#method", "userpass");
-      await page.fill("#username", user);
-      await page.fill("#password", password);
-    } else {
-      await page.fill("#token", TOKEN);
-    }
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  };
+  const dialog = page.getByRole("dialog");
+  // aria-busy holds while the typed path's check is pending, so an enabled button after it is the answer
+  const settled = () => expect(dialog.locator("form")).toHaveAttribute("aria-busy", "false");
+  const submit = dialog.getByRole("button", { name: "Create environment" });
+  const nameInput = dialog.getByPlaceholder("prod", { exact: true });
+  const reason = dialog.getByText("not allowed to create an environment");
   // The caps-self response for exactly this path list (the dialog asks one path, the rail all KV mounts).
   const capsFor = (paths: string[]) =>
     page.waitForResponse((r) => {
@@ -652,19 +647,17 @@ test("secrets: environment actions follow the token's mount capabilities", async
     return ((await res.json()).data[path] ?? []) as string[];
   };
 
-  await signIn(null);
+  await signIn(page);
   let enabledUserpass = false;
   try {
     for (const m of [opsa, opsb]) await bao(page, "POST", `sys/mounts/${m}`, { type: "kv", options: { version: "2" } });
-    const status = await page.evaluate(
-      async () => (await fetch("/ui2/api/bao/sys/auth/userpass", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"type":"userpass"}' })).status,
-    );
-    expect([204, 400]).toContain(status); // 400: already enabled
-    enabledUserpass = status === 204;
+    // 400: already enabled; remove it at the end only if this test enabled it
+    enabledUserpass = (await bao(page, "POST", "sys/auth/userpass", { type: "userpass" }, [400])) === 204;
     const base =
       `path "sys/mounts" { capabilities = ["read"] }\n` +
       `path "sys/internal/ui/mounts" { capabilities = ["read"] }\n` +
       `path "sys/internal/ui/mounts/*" { capabilities = ["read"] }\n` +
+      `path "secret/*" { capabilities = ["read", "list"] }\n` +
       `path "${opsa}/*" { capabilities = ["read", "list"] }\n` +
       `path "${opsb}/*" { capabilities = ["read", "list"] }\n`;
     const policies = {
@@ -681,30 +674,28 @@ test("secrets: environment actions follow the token's mount capabilities", async
     }
 
     // envop: Disable only where it may delete; the + rule (absent from the resultant ACL) still lets it create
-    await signIn(`envop-${id}`);
+    await signIn(page, { user: `envop-${id}`, password });
     await page.goto("/ui2/secrets");
     await expect(page.getByLabel(`Disable ${opsa}/`)).toBeVisible();
+    await expect(page.getByLabel("Customize secret/")).toBeVisible();
     await expect(page.getByLabel(`Disable ${opsb}/`)).toHaveCount(0);
     await expect(page.getByLabel("Disable secret/")).toHaveCount(0);
     await page.getByRole("button", { name: "New environment" }).click();
-    let dialog = page.getByRole("dialog");
     let caps = capsFor([`sys/mounts/plus${id}`]);
-    await dialog.getByPlaceholder("prod", { exact: true }).fill(`plus${id}`);
+    await nameInput.fill(`plus${id}`);
     expect(await capsOf(await caps, `sys/mounts/plus${id}`)).toContain("update");
-    await expect(dialog.getByRole("button", { name: "Create environment" })).toBeEnabled();
-    await expect(dialog.getByText("not allowed to create an environment")).toHaveCount(0);
+    await settled();
+    await expect(submit).toBeEnabled();
+    await expect(reason).toHaveCount(0);
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
     // envview: no Disable anywhere, once the rail's caps query has answered
-    await signIn(`envview-${id}`);
+    await signIn(page, { user: `envview-${id}`, password });
     const railCaps = capsFor([`sys/mounts/${opsa}`, `sys/mounts/${opsb}`]);
     await page.goto("/ui2/secrets");
     expect((await railCaps).ok()).toBeTruthy();
     await expect(page.getByRole("button", { name: /^Disable / })).toHaveCount(0);
     await page.getByRole("button", { name: "New environment" }).click();
-    dialog = page.getByRole("dialog");
-    const submit = dialog.getByRole("button", { name: "Create environment" });
-    const nameInput = dialog.getByPlaceholder("prod", { exact: true });
 
     caps = capsFor([`sys/mounts/denied${id}`]);
     await nameInput.fill(`denied${id}`);
@@ -718,32 +709,40 @@ test("secrets: environment actions follow the token's mount capabilities", async
     const createOnly = await capsOf(await caps, `sys/mounts/createonly${id}`);
     expect(createOnly).toContain("create");
     expect(createOnly).not.toContain("update");
-    await expect(dialog.getByText("not allowed to create an environment")).toBeVisible();
+    await expect(reason).toBeVisible();
     await expect(submit).toBeDisabled();
 
-    // a failed check does not block: OpenBao answers the submit instead
+    // a pending or failed check does not block: OpenBao answers the submit instead
     let failed = 0;
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
     const lastFailure = page.waitForResponse(
       (r) => r.url().includes("/sys/capabilities-self") && r.status() === 500 && failed === 2,
     );
     await page.route("**/ui2/api/bao/sys/capabilities-self", async (route) => {
       if ((route.request().postDataJSON()?.paths ?? []).includes(`sys/mounts/denied2${id}`)) {
-        failed++;
+        if (++failed === 1) await held;
         await route.fulfill({ status: 500, contentType: "application/json", body: '{"errors":["boom"]}' });
       } else {
         await route.continue();
       }
     });
     await nameInput.fill(`denied2${id}`);
-    await lastFailure; // the app retries a failed query once
+    await expect.poll(() => failed).toBe(1);
+    await expect(dialog.locator("form")).toHaveAttribute("aria-busy", "true");
     await expect(submit).toBeEnabled();
-    await expect(dialog.getByText("not allowed to create an environment")).toHaveCount(0);
+    await expect(reason).toHaveCount(0);
+    release();
+    await lastFailure; // the app retries a failed query once
+    await settled();
+    await expect(submit).toBeEnabled();
+    await expect(reason).toHaveCount(0);
     await submit.click();
     await expect(dialog.getByText("permission denied")).toBeVisible();
     await page.unroute("**/ui2/api/bao/sys/capabilities-self");
     expect(failed).toBe(2);
   } finally {
-    await signIn(null);
+    await signIn(page);
     for (const m of [opsa, opsb]) await bao(page, "DELETE", `sys/mounts/${m}`);
     for (const name of ["envop", "envview"]) {
       await bao(page, "DELETE", `auth/userpass/users/${name}-${id}`);
