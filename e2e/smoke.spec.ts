@@ -621,6 +621,138 @@ test("secrets: disabling an env warns about referencing scoped roles", async ({ 
   await expect(page.getByText(/scoped role/)).toBeVisible();
 });
 
+test("secrets: environment actions follow the token's mount capabilities", async ({ page }) => {
+  test.setTimeout(90_000); // four sign-ins, several debounced checks and a retried query
+  const id = Date.now();
+  const [opsa, opsb] = [`opsa${id}`, `opsb${id}`];
+  const password = `pw-${id}`;
+  const signIn = async (user: string | null) => {
+    await page.context().clearCookies();
+    await page.goto("/ui2/login");
+    if (user) {
+      await page.selectOption("#method", "userpass");
+      await page.fill("#username", user);
+      await page.fill("#password", password);
+    } else {
+      await page.fill("#token", TOKEN);
+    }
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  };
+  // The caps-self response for exactly this path list (the dialog asks one path, the rail all KV mounts).
+  const capsFor = (paths: string[]) =>
+    page.waitForResponse((r) => {
+      const q = r.request();
+      if (q.method() !== "POST" || new URL(r.url()).pathname !== "/ui2/api/bao/sys/capabilities-self") return false;
+      const sent: string[] = q.postDataJSON()?.paths ?? [];
+      return paths.every((p) => sent.includes(p)) && (paths.length > 1 || sent.length === 1);
+    });
+  const capsOf = async (res: Awaited<ReturnType<typeof capsFor>>, path: string) => {
+    expect(res.status(), path).toBe(200);
+    return ((await res.json()).data[path] ?? []) as string[];
+  };
+
+  await signIn(null);
+  let enabledUserpass = false;
+  try {
+    for (const m of [opsa, opsb]) await bao(page, "POST", `sys/mounts/${m}`, { type: "kv", options: { version: "2" } });
+    const status = await page.evaluate(
+      async () => (await fetch("/ui2/api/bao/sys/auth/userpass", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"type":"userpass"}' })).status,
+    );
+    expect([204, 400]).toContain(status); // 400: already enabled
+    enabledUserpass = status === 204;
+    const base =
+      `path "sys/mounts" { capabilities = ["read"] }\n` +
+      `path "sys/internal/ui/mounts" { capabilities = ["read"] }\n` +
+      `path "sys/internal/ui/mounts/*" { capabilities = ["read"] }\n` +
+      `path "${opsa}/*" { capabilities = ["read", "list"] }\n` +
+      `path "${opsb}/*" { capabilities = ["read", "list"] }\n`;
+    const policies = {
+      envop:
+        base +
+        // exact beats +: opsa may only be deleted, every other single segment only enabled
+        `path "sys/mounts/${opsa}" { capabilities = ["delete"] }\n` +
+        `path "sys/mounts/+" { capabilities = ["update"] }\n`,
+      envview: base + `path "sys/mounts/createonly${id}" { capabilities = ["create"] }\n`,
+    };
+    for (const [name, policy] of Object.entries(policies)) {
+      await bao(page, "POST", `sys/policies/acl/${name}-${id}`, { policy });
+      await bao(page, "POST", `auth/userpass/users/${name}-${id}`, { password, token_policies: `${name}-${id}` });
+    }
+
+    // envop: Disable only where it may delete; the + rule (absent from the resultant ACL) still lets it create
+    await signIn(`envop-${id}`);
+    await page.goto("/ui2/secrets");
+    await expect(page.getByLabel(`Disable ${opsa}/`)).toBeVisible();
+    await expect(page.getByLabel(`Disable ${opsb}/`)).toHaveCount(0);
+    await expect(page.getByLabel("Disable secret/")).toHaveCount(0);
+    await page.getByRole("button", { name: "New environment" }).click();
+    let dialog = page.getByRole("dialog");
+    let caps = capsFor([`sys/mounts/plus${id}`]);
+    await dialog.getByPlaceholder("prod", { exact: true }).fill(`plus${id}`);
+    expect(await capsOf(await caps, `sys/mounts/plus${id}`)).toContain("update");
+    await expect(dialog.getByRole("button", { name: "Create environment" })).toBeEnabled();
+    await expect(dialog.getByText("not allowed to create an environment")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    // envview: no Disable anywhere, once the rail's caps query has answered
+    await signIn(`envview-${id}`);
+    const railCaps = capsFor([`sys/mounts/${opsa}`, `sys/mounts/${opsb}`]);
+    await page.goto("/ui2/secrets");
+    expect((await railCaps).ok()).toBeTruthy();
+    await expect(page.getByRole("button", { name: /^Disable / })).toHaveCount(0);
+    await page.getByRole("button", { name: "New environment" }).click();
+    dialog = page.getByRole("dialog");
+    const submit = dialog.getByRole("button", { name: "Create environment" });
+    const nameInput = dialog.getByPlaceholder("prod", { exact: true });
+
+    caps = capsFor([`sys/mounts/denied${id}`]);
+    await nameInput.fill(`denied${id}`);
+    await capsOf(await caps, `sys/mounts/denied${id}`);
+    await expect(dialog.getByText(`This token is not allowed to create an environment named denied${id}.`)).toBeVisible();
+    await expect(submit).toBeDisabled();
+
+    // create alone does not let OpenBao enable a mount
+    caps = capsFor([`sys/mounts/createonly${id}`]);
+    await nameInput.fill(`createonly${id}`);
+    const createOnly = await capsOf(await caps, `sys/mounts/createonly${id}`);
+    expect(createOnly).toContain("create");
+    expect(createOnly).not.toContain("update");
+    await expect(dialog.getByText("not allowed to create an environment")).toBeVisible();
+    await expect(submit).toBeDisabled();
+
+    // a failed check does not block: OpenBao answers the submit instead
+    let failed = 0;
+    const lastFailure = page.waitForResponse(
+      (r) => r.url().includes("/sys/capabilities-self") && r.status() === 500 && failed === 2,
+    );
+    await page.route("**/ui2/api/bao/sys/capabilities-self", async (route) => {
+      if ((route.request().postDataJSON()?.paths ?? []).includes(`sys/mounts/denied2${id}`)) {
+        failed++;
+        await route.fulfill({ status: 500, contentType: "application/json", body: '{"errors":["boom"]}' });
+      } else {
+        await route.continue();
+      }
+    });
+    await nameInput.fill(`denied2${id}`);
+    await lastFailure; // the app retries a failed query once
+    await expect(submit).toBeEnabled();
+    await expect(dialog.getByText("not allowed to create an environment")).toHaveCount(0);
+    await submit.click();
+    await expect(dialog.getByText("permission denied")).toBeVisible();
+    await page.unroute("**/ui2/api/bao/sys/capabilities-self");
+    expect(failed).toBe(2);
+  } finally {
+    await signIn(null);
+    for (const m of [opsa, opsb]) await bao(page, "DELETE", `sys/mounts/${m}`);
+    for (const name of ["envop", "envview"]) {
+      await bao(page, "DELETE", `auth/userpass/users/${name}-${id}`);
+      await bao(page, "DELETE", `sys/policies/acl/${name}-${id}`);
+    }
+    if (enabledUserpass) await bao(page, "DELETE", "sys/auth/userpass");
+  }
+});
+
 test("team: grant scoped access (app-specific role) with live policy preview", async ({ page }) => {
   const role = `payments-editor-${Date.now()}`;
   await page.goto("/");
