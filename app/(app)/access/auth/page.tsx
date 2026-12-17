@@ -1,6 +1,7 @@
 "use client";
 
 import { Key, LogIn, Pencil, Plus, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -12,9 +13,10 @@ import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { DetailPane, ListDetail, ListPane } from "@/components/list-detail";
-import { allows, usePathCaps } from "@/lib/acl";
+import { allows, pathCapsQuery, usePathCaps } from "@/lib/acl";
 import { buildBody, conflictingFields, roleFormValues, type FieldSpec } from "@/lib/auth-forms";
 import { BaoError } from "@/lib/bao-client";
+import { useNamespace } from "@/lib/namespace";
 import { toast } from "@/lib/toast";
 import { useTransport } from "@/lib/transport-context";
 import { oidcCallbackUrl, useUiConfig } from "@/lib/ui-config";
@@ -409,18 +411,31 @@ function useSubmitOnce() {
   return { saving, run };
 }
 
-/** Add must not overwrite: refresh the list first. Only an explicit denial of
- *  list (a create-only token) lets Add go ahead without it. */
-async function addBlocked(
-  refetch: () => Promise<{ data?: string[]; error: unknown }>,
-  name: string,
-): Promise<string | null> {
-  // The name is one path segment: "a/b" or ".." would write somewhere else than the check looked.
-  if (name.includes("/") || name === "." || name === "..") return `"${name}" can't contain "/" or be "." or ".."`;
-  const list = await refetch();
-  const denied = list.error instanceof BaoError && list.error.status === 403;
-  if (list.error && !denied) return "Couldn't check whether this name is already taken. Try again.";
-  return nameTaken(list.data, name) ? `"${name}" already exists` : null;
+const CHECK_FAILED = "Couldn't check whether this name is already taken. Try again.";
+
+/** Add must not overwrite: refresh the list first. Without list access, Add
+ *  goes ahead only if the token can't update the target (create-only), since
+ *  OpenBao then refuses to write over an existing name. */
+function useAddGuard() {
+  const qc = useQueryClient();
+  const { namespace } = useNamespace();
+  return async (
+    refetch: () => Promise<{ data?: string[]; error: unknown }>,
+    name: string,
+    path: string,
+  ): Promise<string | null> => {
+    // One path segment: "a/b" or ".." would write somewhere other than the check looked.
+    if (name.includes("/") || name === "." || name === "..") return `"${name}" can't contain "/" or be "." or ".."`;
+    const list = await refetch();
+    if (!list.error) return nameTaken(list.data, name) ? `"${name}" already exists` : null;
+    if (!(list.error instanceof BaoError && list.error.status === 403)) return CHECK_FAILED;
+    try {
+      const caps = await qc.fetchQuery(pathCapsQuery(namespace, [path]));
+      return allows(caps[path], ["update"]) ? CHECK_FAILED : null;
+    } catch {
+      return CHECK_FAILED;
+    }
+  };
 }
 
 // --- userpass: users ---
@@ -446,6 +461,7 @@ function UserpassConfig({ mount }: { mount: string }) {
   const canEdit = useCanEdit((users.data ?? []).map(userPath));
   // One dialog operation at a time, so a late read or save can't hijack another dialog.
   const submit = useSubmitOnce();
+  const addGuard = useAddGuard();
   const busy = load.isPending || create.isPending || submit.saving;
 
   function openDialog(user: string | null, data: Record<string, unknown> | null) {
@@ -534,7 +550,7 @@ function UserpassConfig({ mount }: { mount: string }) {
               // Writing a user is an upsert: a new name is created, an edited
               // one is updated (an empty password keeps the current one).
               // check a fresh list: someone may have added the name since it loaded
-              const blocked = editing ? null : await addBlocked(users.refetch, name);
+              const blocked = editing ? null : await addGuard(users.refetch, name, userPath(name));
               if (blocked) return setError(blocked);
               // an edit sends only what changed, so it can't undo someone else's change
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
@@ -615,6 +631,7 @@ function ApproleConfig({ mount }: { mount: string }) {
   const rolePath = (r: string) => `auth/${mountPath(mount)}/role/${r}`;
   const canEdit = useCanEdit((roles.data ?? []).map(rolePath));
   const submit = useSubmitOnce();
+  const addGuard = useAddGuard();
   const busy = load.isPending || create.isPending || submit.saving;
 
   function openDialog(role: string | null, data: Record<string, unknown> | null) {
@@ -727,7 +744,7 @@ function ApproleConfig({ mount }: { mount: string }) {
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              const blocked = editing ? null : await addBlocked(roles.refetch, name.trim());
+              const blocked = editing ? null : await addGuard(roles.refetch, name.trim(), rolePath(name.trim()));
               if (blocked) return setError(blocked);
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
@@ -904,6 +921,7 @@ const FIELD_SPECS: Record<string, MethodSpec> = {
         {
           key: "bound_service_account_namespace_selector",
           label: "Namespace selector (also allowed)",
+          kind: "textarea", // YAML selectors are multi-line
           placeholder: '{"matchLabels":{"team":"payments"}}',
         },
         { key: "token_policies", label: "Token policies", kind: "list", placeholder: "default" },
@@ -1061,6 +1079,7 @@ function RolesPanel({
   const [error, setError] = React.useState<string | null>(null);
   const canEdit = useCanEdit((roles.data ?? []).map((r) => `auth/${mountPath(mount)}/${spec.base}/${r}`));
   const submit = useSubmitOnce();
+  const addGuard = useAddGuard();
   const busy = load.isPending || create.isPending || submit.saving;
 
   function addRole() {
@@ -1152,7 +1171,7 @@ function RolesPanel({
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              const blocked = editing ? null : await addBlocked(roles.refetch, name.trim());
+              const blocked = editing ? null : await addGuard(roles.refetch, name.trim(), `auth/${mountPath(mount)}/${spec.base}/${name.trim()}`);
               if (blocked) return setError(blocked);
               try {
                 // Fields not shown here are kept by the update.
