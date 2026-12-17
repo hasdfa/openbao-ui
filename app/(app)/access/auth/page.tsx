@@ -409,7 +409,19 @@ function useSubmitOnce() {
   return { saving, run };
 }
 
-const LIST_CHECK_FAILED = "Couldn't check whether this name is already taken. Try again.";
+/** Add must not overwrite: refresh the list first. Only an explicit denial of
+ *  list (a create-only token) lets Add go ahead without it. */
+async function addBlocked(
+  refetch: () => Promise<{ data?: string[]; error: unknown }>,
+  name: string,
+): Promise<string | null> {
+  // The name is one path segment: "a/b" or ".." would write somewhere else than the check looked.
+  if (name.includes("/") || name === "." || name === "..") return `"${name}" can't contain "/" or be "." or ".."`;
+  const list = await refetch();
+  const denied = list.error instanceof BaoError && list.error.status === 403;
+  if (list.error && !denied) return "Couldn't check whether this name is already taken. Try again.";
+  return nameTaken(list.data, name) ? `"${name}" already exists` : null;
+}
 
 // --- userpass: users ---
 const USERPASS_EDIT_FIELDS: FieldSpec[] = [
@@ -522,12 +534,8 @@ function UserpassConfig({ mount }: { mount: string }) {
               // Writing a user is an upsert: a new name is created, an edited
               // one is updated (an empty password keeps the current one).
               // check a fresh list: someone may have added the name since it loaded
-              if (!editing) {
-                const list = await users.refetch();
-                // had a list but can't refresh it: don't risk overwriting (a token without list may still add)
-                if (list.isError && list.data) return setError(LIST_CHECK_FAILED);
-                if (nameTaken(list.data, name)) return setError(`User "${name}" already exists`);
-              }
+              const blocked = editing ? null : await addBlocked(users.refetch, name);
+              if (blocked) return setError(blocked);
               // an edit sends only what changed, so it can't undo someone else's change
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
@@ -719,11 +727,8 @@ function ApproleConfig({ mount }: { mount: string }) {
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              if (!editing) {
-                const list = await roles.refetch();
-                if (list.isError && list.data) return setError(LIST_CHECK_FAILED);
-                if (nameTaken(list.data, name.trim())) return setError(`Role "${name.trim()}" already exists`);
-              }
+              const blocked = editing ? null : await addBlocked(roles.refetch, name.trim());
+              if (blocked) return setError(blocked);
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
                 if (editing) {
@@ -895,6 +900,12 @@ const FIELD_SPECS: Record<string, MethodSpec> = {
       fields: [
         { key: "bound_service_account_names", label: "Service account names", kind: "list", placeholder: "vault-auth" },
         { key: "bound_service_account_namespaces", label: "Namespaces", kind: "list", placeholder: "default" },
+        // Namespaces matching this selector are allowed too, so it must not be hidden.
+        {
+          key: "bound_service_account_namespace_selector",
+          label: "Namespace selector (also allowed)",
+          placeholder: '{"matchLabels":{"team":"payments"}}',
+        },
         { key: "token_policies", label: "Token policies", kind: "list", placeholder: "default" },
       ],
       keep: ["bound_service_account_namespace_selector"],
@@ -1141,11 +1152,8 @@ function RolesPanel({
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              if (!editing) {
-                const list = await roles.refetch();
-                if (list.isError && list.data) return setError(LIST_CHECK_FAILED);
-                if (nameTaken(list.data, name.trim())) return setError(`"${name.trim()}" already exists`);
-              }
+              const blocked = editing ? null : await addBlocked(roles.refetch, name.trim());
+              if (blocked) return setError(blocked);
               try {
                 // Fields not shown here are kept by the update.
                 let body = buildBody(spec.fields, vals, editing ? initial : undefined);
