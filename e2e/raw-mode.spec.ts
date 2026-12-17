@@ -162,11 +162,9 @@ test("raw mode: Enable KV engine checks the typed path", async ({ page }) => {
     await dialog.getByRole("button", { name: "Cancel" }).click();
   } finally {
     await signInRoot();
-    // attempt every delete before asserting any, so one failure does not leave the rest behind
+    // soft: one failed delete does not skip the rest
     const cleanup = [`auth/userpass/users/${user}`, `sys/policies/acl/${user}`];
     if (userpass === 204) cleanup.push("sys/auth/userpass");
-    const statuses: number[] = [];
-    for (const path of cleanup) statuses.push(await bao("DELETE", path));
-    expect(statuses).toEqual(cleanup.map(() => 204));
+    for (const path of cleanup) expect.soft(await bao("DELETE", path), path).toBe(204);
   }
 });

@@ -689,12 +689,11 @@ test("secrets: environment actions follow the token's mount capabilities", async
     await expect(reason).toHaveCount(0);
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
-    // envview: no Disable anywhere, once the rail's caps query has answered
+    // envview: no Disable anywhere (asserted below, once later answers have rendered)
     await signIn(page, { user: `envview-${id}`, password });
     const railCaps = capsFor([`sys/mounts/${opsa}`, `sys/mounts/${opsb}`]);
     await page.goto("/ui2/secrets");
     expect((await railCaps).ok()).toBeTruthy();
-    await expect(page.getByRole("button", { name: /^Disable / })).toHaveCount(0);
     await page.getByRole("button", { name: "New environment" }).click();
 
     caps = capsFor([`sys/mounts/denied${id}`]);
@@ -711,14 +710,15 @@ test("secrets: environment actions follow the token's mount capabilities", async
     expect(createOnly).not.toContain("update");
     await expect(reason).toBeVisible();
     await expect(submit).toBeDisabled();
+    // the dialog rendered an answer that arrived after the rail's, so the rail has applied its own
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: /^Disable / })).toHaveCount(0);
+    await page.getByRole("button", { name: "New environment" }).click();
 
     // a pending or failed check does not block: OpenBao answers the submit instead
     let failed = 0;
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
-    const lastFailure = page.waitForResponse(
-      (r) => r.url().includes("/sys/capabilities-self") && r.status() === 500 && failed === 2,
-    );
     await page.route("**/ui2/api/bao/sys/capabilities-self", async (route) => {
       if ((route.request().postDataJSON()?.paths ?? []).includes(`sys/mounts/denied2${id}`)) {
         if (++failed === 1) await held;
@@ -728,12 +728,15 @@ test("secrets: environment actions follow the token's mount capabilities", async
       }
     });
     await nameInput.fill(`denied2${id}`);
-    await expect.poll(() => failed).toBe(1);
-    await expect(dialog.locator("form")).toHaveAttribute("aria-busy", "true");
-    await expect(submit).toBeEnabled();
-    await expect(reason).toHaveCount(0);
-    release();
-    await lastFailure; // the app retries a failed query once
+    try {
+      await expect.poll(() => failed).toBe(1);
+      await expect(dialog.locator("form")).toHaveAttribute("aria-busy", "true");
+      await expect(submit).toBeEnabled();
+      await expect(reason).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await page.waitForResponse((r) => r.url().includes("/sys/capabilities-self") && r.status() === 500 && failed === 2); // the app retries a failed query once
     await settled();
     await expect(submit).toBeEnabled();
     await expect(reason).toHaveCount(0);
