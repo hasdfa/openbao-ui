@@ -100,7 +100,7 @@ export function GrantAccessDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} className="max-w-2xl">
+    <Dialog open onClose={onClose} dismissible={!submitting} className="max-w-2xl">
       <DialogHeader
         title={initial ? "Edit access role" : "Grant access"}
         description="Creates an OpenBao policy + identity group scoped to the chosen environments and secret paths. Assign members to it below."
@@ -134,7 +134,7 @@ export function GrantAccessDialog({
 
         {error || previewError ? <p className="text-sm text-destructive">{error || previewError}</p> : null}
         <div className="flex justify-end gap-2 border-t pt-4">
-          <DialogCancel onClose={onClose} />
+          <DialogCancel onClose={onClose} disabled={submitting} />
           <Button type="submit" disabled={submitting || !!previewError}>
             {submitting ? "Applying…" : initial ? "Save & re-sync" : "Grant access"}
           </Button>

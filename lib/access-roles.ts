@@ -101,10 +101,12 @@ export function useApplyAccessRole() {
       if (envs.length === 0) throw new Error("No environments matched this selection");
       // A failed version lookup aborts Sync rather than silently dropping discovery.
       // Env folders never get the root list, so they don't need the version.
-      const listRoots =
-        vars.listRoots ??
-        (envs.some((e) => e.envPath === undefined) &&
-          supportsListFilter((await baoFetch<SealStatus>({ path: "sys/seal-status", namespace })).version));
+      let listRoots = vars.listRoots ?? false;
+      if (vars.listRoots === undefined && envs.some((e) => e.envPath === undefined)) {
+        const seal = await baoFetch<SealStatus | null>({ path: "sys/seal-status", namespace });
+        if (!seal) throw new Error("Could not read the OpenBao version; try again");
+        listRoots = supportsListFilter(seal.version);
+      }
       const policy = buildAccessPolicy({ envs, level: role.level, paths: role.paths, listRoots });
 
       // Only overwrite a policy this UI manages. A grant named `default`,
