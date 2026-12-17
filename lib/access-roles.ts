@@ -99,8 +99,7 @@ export function useApplyAccessRole() {
       const { role } = vars;
       const envs = resolveEnvs(role.env);
       if (envs.length === 0) throw new Error("No environments matched this selection");
-      // Servers before 2.4 reject the filtered root list; they keep the per-path grants only.
-      // A failed version lookup aborts rather than silently dropping discovery on Sync.
+      // A failed version lookup aborts Sync rather than silently dropping discovery.
       // Env folders never get the root list, so they don't need the version.
       const listRoots =
         vars.listRoots ??

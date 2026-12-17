@@ -118,6 +118,8 @@ describe("supportsListFilter", () => {
     ["2.4.0-beta1", true],
     ["(version unknown)", true],
     ["", true],
+    ["2.3.", true],
+    ["2.3.unknown", true],
     ["2.3.2", false],
     ["v2.3.0-beta1", false],
     ["1.9.0", false],

@@ -63,7 +63,7 @@ const LIST_RESPONSE_FILTER = "{{ .path }}{{ .key }}";
 /** False only for a version (from sys/seal-status) known to predate the LIST response filter.
  *  An unrecognised version gets the filter: a server that rejects it fails the write loudly. */
 export function supportsListFilter(version: string): boolean {
-  const m = /^v?(\d+)\.(\d+)(?:\.|$)/.exec(version);
+  const m = /^v?(\d+)\.(\d+)\.\d+(?:[-+]\S*)?$/.exec(version);
   return !m || Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 4);
 }
 

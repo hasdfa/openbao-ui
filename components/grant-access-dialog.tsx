@@ -74,11 +74,17 @@ export function GrantAccessDialog({
       setError("Pick at least one secret path (or “Everything”)");
       return;
     }
-    // The preview depends on the server version; never write a policy it didn't show.
-    if (!seal.data && targets.some((t) => t.envPath === undefined)) {
-      void seal.refetch();
-      setError("Could not read the OpenBao version yet; try again");
-      return;
+    // The preview depends on the server version: confirm it fresh, never write a policy it didn't show.
+    if (targets.some((t) => t.envPath === undefined)) {
+      const fresh = await seal.refetch();
+      if (fresh.status !== "success") {
+        setError("Could not read the OpenBao version; try again");
+        return;
+      }
+      if (supportsListFilter(fresh.data.version) !== listRoots) {
+        setError("The policy preview changed with the server version; review it and submit again");
+        return;
+      }
     }
     try {
       await apply.mutateAsync({ role, listRoots });
