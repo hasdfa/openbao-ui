@@ -413,6 +413,12 @@ function useSubmitOnce() {
 
 const CHECK_FAILED = "Couldn't check whether this name is already taken. Try again.";
 
+/** The spelling OpenBao evaluates a write's ACL on: most auth backends
+ *  lowercase the name first; jwt/oidc roles keep it as typed (and store it
+ *  lowercased). Add checks, reads and writes this one spelling. */
+const lowerName = (name: string) => name.toLowerCase();
+const typedName = (name: string) => name;
+
 /** Add must not overwrite: an upsert to an existing name resets it. The list
  *  may be denied or filtered (list_scan_response_keys_filter_path), so a name
  *  it doesn't show is only free if the token can't update it (create-only:
@@ -425,14 +431,16 @@ function useAddGuard() {
     load: RoleLoader,
     name: string,
     pathFor: (name: string) => string,
+    aclKey: (name: string) => string,
   ): Promise<string | null> => {
     // One path segment: "a/b" or ".." would write somewhere other than the check looked.
     if (name.includes("/") || name === "." || name === "..") return `"${name}" can't contain "/" or be "." or ".."`;
     const list = await refetch();
     if (!list.error && nameTaken(list.data, name)) return `"${name}" already exists`;
     if (list.error && !(list.error instanceof BaoError && list.error.status === 403)) return CHECK_FAILED;
-    // The backend lowercases the name; capabilities-self matches the literal path.
-    const key = name.toLowerCase();
+    // capabilities-self matches the literal path, so check the spelling the
+    // write's ACL is evaluated on (see `aclName`).
+    const key = aclKey(name);
     const path = pathFor(key);
     let caps: string[] | undefined;
     try {
@@ -562,7 +570,7 @@ function UserpassConfig({ mount }: { mount: string }) {
               // Writing a user is an upsert: a new name is created, an edited
               // one is updated (an empty password keeps the current one).
               // check a fresh list: someone may have added the name since it loaded
-              const blocked = editing ? null : await addGuard(users.refetch, load, name, userPath);
+              const blocked = editing ? null : await addGuard(users.refetch, load, name, userPath, lowerName);
               if (blocked) return setError(blocked);
               // an edit sends only what changed, so it can't undo someone else's change
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
@@ -575,7 +583,7 @@ function UserpassConfig({ mount }: { mount: string }) {
                   });
                 }
                 await create.mutateAsync({
-                  username: editing ?? name.toLowerCase(), // the path the Add guard checked
+                  username: editing ?? lowerName(name), // the path the Add guard checked
                   password: editing ? password || undefined : password,
                   policies: newPolicies,
                 });
@@ -756,7 +764,7 @@ function ApproleConfig({ mount }: { mount: string }) {
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              const blocked = editing ? null : await addGuard(roles.refetch, load, name.trim(), rolePath);
+              const blocked = editing ? null : await addGuard(roles.refetch, load, name.trim(), rolePath, lowerName);
               if (blocked) return setError(blocked);
               const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
@@ -768,7 +776,7 @@ function ApproleConfig({ mount }: { mount: string }) {
                   });
                 }
                 // Settings not shown here are kept by the update.
-                await create.mutateAsync({ name: editing ?? name.trim().toLowerCase(), policies: newPolicies });
+                await create.mutateAsync({ name: editing ?? lowerName(name.trim()), policies: newPolicies });
                 setOpen(false);
               } catch (err) {
                 setError(errMsg(err));
@@ -878,6 +886,8 @@ type MethodSpec = {
     /** Settings the backend resets to defaults when an update omits them, so
      *  an edit resends their current values from the read. */
     keep?: string[];
+    /** The write's ACL is evaluated on the name as typed, not lowercased. */
+    caseSensitiveAcl?: boolean;
   };
 };
 
@@ -916,6 +926,7 @@ const FIELD_SPECS: Record<string, MethodSpec> = {
         { key: "role_type", label: "Role type", placeholder: "oidc or jwt" },
       ],
       keep: ["role_type", "bound_claims_type", "callback_mode", "oidc_disable_confirmation"],
+      caseSensitiveAcl: true,
     },
   },
   kubernetes: {
@@ -1090,6 +1101,7 @@ function RolesPanel({
   const [loaded, setLoaded] = React.useState<Record<string, unknown> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const rolePath = (r: string) => `auth/${mountPath(mount)}/${spec.base}/${r}`;
+  const aclName = spec.caseSensitiveAcl ? typedName : lowerName;
   const canEdit = useCanEdit((roles.data ?? []).map(rolePath));
   const submit = useSubmitOnce();
   const addGuard = useAddGuard();
@@ -1189,7 +1201,7 @@ function RolesPanel({
               setError(null);
               if (!name.trim()) return setError("Name is required");
               // Writing a role is an upsert: adding an existing name would overwrite it.
-              const blocked = editing ? null : await addGuard(roles.refetch, load, name.trim(), rolePath);
+              const blocked = editing ? null : await addGuard(roles.refetch, load, name.trim(), rolePath, aclName);
               if (blocked) return setError(blocked);
               try {
                 // Fields not shown here are kept by the update.
@@ -1202,7 +1214,7 @@ function RolesPanel({
                   const kept = (spec.keep ?? []).filter((k) => current?.[k] != null).map((k) => [k, current[k]]);
                   body = { ...Object.fromEntries(kept), ...body };
                 }
-                await create.mutateAsync({ name: editing ?? name.trim().toLowerCase(), body });
+                await create.mutateAsync({ name: editing ?? aclName(name.trim()), body });
                 setOpen(false);
               } catch (err) {
                 setError(errMsg(err));
