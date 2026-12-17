@@ -123,7 +123,7 @@ export function NewEnvironmentDialog({ onClose }: { onClose: () => void }) {
             {denied ? (
               <>
                 {raw ? "This token is not allowed to enable an engine at " : "This token is not allowed to create an environment named "}
-                <span className="font-mono">{raw ? `${mount}/` : mount}</span>.
+                <span className="font-mono wrap-anywhere">{raw ? `${mount}/` : mount}</span>.
               </>
             ) : null}
           </p>
