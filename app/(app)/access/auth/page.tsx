@@ -1,6 +1,7 @@
 "use client";
 
-import { Key, LogIn, Plus, Trash2 } from "lucide-react";
+import { Key, LogIn, Pencil, Plus, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -12,7 +13,11 @@ import { Dialog, DialogHeader, DialogCancel } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { DetailPane, ListDetail, ListPane } from "@/components/list-detail";
+import { allows, pathCapsQuery, usePathCaps } from "@/lib/acl";
+import { buildBody, conflictingFields, roleFormValues, type FieldSpec } from "@/lib/auth-forms";
 import { BaoError } from "@/lib/bao-client";
+import { useNamespace } from "@/lib/namespace";
+import { toast } from "@/lib/toast";
 import { useTransport } from "@/lib/transport-context";
 import { oidcCallbackUrl, useUiConfig } from "@/lib/ui-config";
 import {
@@ -20,8 +25,10 @@ import {
   authType,
   useApproleRoleId,
   useApproleRoles,
+  useApproleRole,
   useAuthConfig,
   useAuthMethods,
+  useAuthRole,
   useAuthRoles,
   useAuthTune,
   useCreateApproleRole,
@@ -37,12 +44,16 @@ import {
   useSetAuthConfig,
   useSetAuthTune,
   useSetLdapConfig,
+  useUserpassUser,
   useUserpassUsers,
 } from "@/lib/auth-methods";
 
 const ENABLE_TYPES = ["userpass", "approle", "ldap", "jwt", "oidc", "cert", "kubernetes", "radius"];
-const errMsg = (e: unknown) =>
-  e instanceof BaoError ? e.errors.join(", ") : "Something went wrong";
+function errMsg(e: unknown) {
+  if (e instanceof BaoError) return e.errors.join(", ");
+  if (e instanceof Error) return e.message; // e.g. a form field that failed validation
+  return "Something went wrong";
+}
 
 export default function AuthMethodsPage() {
   const methods = useAuthMethods();
@@ -336,23 +347,176 @@ function LdapConfigPane({ mount }: { mount: string }) {
   );
 }
 
+const mountPath = (mount: string) => mount.replace(/\/$/, "");
+
+/** Auth backends store names lowercased, so "Payments" would overwrite "payments". */
+const nameTaken = (names: string[] | undefined, name: string) =>
+  !!names?.some((n) => n.toLowerCase() === name.toLowerCase());
+
+const splitList = (v: string) => v.split(",").map((p) => p.trim()).filter(Boolean);
+
+/** Editing reads the current values, then writes them back: offer it only
+ *  once OpenBao confirms the token may do both (fail closed while loading). */
+function useCanEdit(paths: string[]) {
+  const caps = usePathCaps(paths);
+  return (path: string) =>
+    caps.isSuccess && allows(caps.data[path], ["read"]) && allows(caps.data[path], ["update"]);
+}
+
+type RoleLoader = { mutateAsync: (name: string) => Promise<Record<string, unknown>> };
+
+/** Re-read right before an edit is saved, so carried-over values are current
+ *  and the upsert can't recreate something deleted in the meantime, nor
+ *  overwrite a field this edit changes that someone else changed too. */
+async function reread(
+  load: RoleLoader,
+  name: string,
+  edit: { fields: FieldSpec[]; body: Record<string, unknown>; before: Record<string, unknown> | null },
+  onGone: () => void,
+) {
+  let current: Record<string, unknown>;
+  try {
+    current = await load.mutateAsync(name);
+  } catch (err) {
+    if (!(err instanceof BaoError && err.status === 404)) throw err;
+    // End this edit: a retry must not hit a new user or role created under the same name.
+    const msg = `"${name}" no longer exists`;
+    toast.error(msg);
+    onGone();
+    throw new Error(msg);
+  }
+  const changed = conflictingFields(edit.fields, edit.body, edit.before, current);
+  if (changed.length) {
+    throw new Error(`${changed.join(", ")} changed since you opened "${name}". Close and edit again.`);
+  }
+  return current;
+}
+
+const toastError = (err: unknown) => toast.error(errMsg(err));
+
+/** One submission at a time, held from the first await to the end. */
+function useSubmitOnce() {
+  const [saving, setSaving] = React.useState(false);
+  const running = React.useRef(false);
+  const run = (fn: () => Promise<unknown>) => async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (running.current) return;
+    running.current = true;
+    setSaving(true);
+    try {
+      await fn();
+    } finally {
+      running.current = false;
+      setSaving(false);
+    }
+  };
+  return { saving, run };
+}
+
+const CHECK_FAILED = "Couldn't check whether this name is already taken. Try again.";
+
+/** The spelling OpenBao evaluates a write's ACL on: most auth backends
+ *  lowercase the name first; jwt/oidc roles keep it as typed (and store it
+ *  lowercased). Add checks, reads and writes this one spelling. */
+const lowerName = (name: string) => name.toLowerCase();
+const typedName = (name: string) => name;
+
+/** Add must not overwrite: an upsert to an existing name resets it. The list
+ *  may be denied or filtered (list_scan_response_keys_filter_path), so a name
+ *  it doesn't show is only free if the token can't update it (create-only:
+ *  OpenBao refuses the overwrite) or a read of it says 404. */
+function useAddGuard() {
+  const qc = useQueryClient();
+  const { namespace } = useNamespace();
+  return async (
+    refetch: () => Promise<{ data?: string[]; error: unknown }>,
+    load: RoleLoader,
+    name: string,
+    pathFor: (name: string) => string,
+    aclKey: (name: string) => string,
+  ): Promise<string | null> => {
+    // One path segment: "a/b" or ".." would write somewhere other than the check looked.
+    if (name.includes("/") || name === "." || name === "..") return `"${name}" can't contain "/" or be "." or ".."`;
+    const list = await refetch();
+    if (!list.error && nameTaken(list.data, name)) return `"${name}" already exists`;
+    if (list.error && !(list.error instanceof BaoError && list.error.status === 403)) return CHECK_FAILED;
+    // capabilities-self matches the literal path, so check the spelling the
+    // write's ACL is evaluated on (see `aclName`).
+    const key = aclKey(name);
+    const path = pathFor(key);
+    let caps: string[] | undefined;
+    try {
+      caps = (await qc.fetchQuery({ ...pathCapsQuery(namespace, [path]), staleTime: 0 }))[path];
+    } catch {
+      return CHECK_FAILED;
+    }
+    if (allows(caps, ["create"]) && !allows(caps, ["update"])) return null;
+    try {
+      await load.mutateAsync(key);
+      return `"${name}" already exists`;
+    } catch (err) {
+      return err instanceof BaoError && err.status === 404 ? null : CHECK_FAILED; // only the target's 404 means free
+    }
+  };
+}
+
 // --- userpass: users ---
+const USERPASS_EDIT_FIELDS: FieldSpec[] = [
+  { key: "token_policies", label: "Token policies", kind: "list", placeholder: "default" },
+];
+
 function UserpassConfig({ mount }: { mount: string }) {
   const users = useUserpassUsers(mount);
   const create = useCreateUserpassUser(mount);
   const del = useDeleteUserpassUser(mount);
+  const load = useUserpassUser(mount);
   const [removing, setRemoving] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState(false);
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [policies, setPolicies] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
+  const [initialPolicies, setInitialPolicies] = React.useState("");
+  const [loaded, setLoaded] = React.useState<Record<string, unknown> | null>(null);
+  const userPath = (u: string) => `auth/${mountPath(mount)}/users/${u}`;
+  const canEdit = useCanEdit((users.data ?? []).map(userPath));
+  // One dialog operation at a time, so a late read or save can't hijack another dialog.
+  const submit = useSubmitOnce();
+  const addGuard = useAddGuard();
+  const busy = load.isPending || create.isPending || submit.saving;
+
+  function openDialog(user: string | null, data: Record<string, unknown> | null) {
+    const userPolicies = roleFormValues(USERPASS_EDIT_FIELDS, data).token_policies ?? "";
+    setLoaded(data);
+    setEditing(user);
+    setUsername(user ?? "");
+    setPassword("");
+    setPolicies(userPolicies);
+    setInitialPolicies(userPolicies);
+    setError(null);
+    setOpen(true);
+  }
+
+  function close() {
+    setOpen(false);
+    // Don't keep a typed password around: not in state, not in the mutation's variables.
+    setPassword("");
+    create.reset();
+  }
+
+  function editUser(u: string) {
+    return load
+      .mutateAsync(u)
+      .then((data) => openDialog(u, data))
+      .catch(toastError);
+  }
 
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium">Users</h3>
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        <Button size="sm" variant="outline" onClick={() => openDialog(null, null)} disabled={busy || users.isLoading}>
           <Plus /> Add user
         </Button>
       </div>
@@ -360,9 +524,16 @@ function UserpassConfig({ mount }: { mount: string }) {
         {(users.data ?? []).map((u) => (
           <li key={u} className="flex items-center justify-between px-3 py-2 text-sm">
             <span className="font-mono">{u}</span>
-            <Button variant="ghost" size="icon" title="Delete" onClick={() => { del.reset(); setRemoving(u); }}>
-              <Trash2 />
-            </Button>
+            <div className="flex items-center gap-1">
+              {canEdit(userPath(u)) ? (
+                <Button variant="ghost" size="icon" title="Edit" disabled={busy} onClick={() => { del.reset(); editUser(u); }}>
+                  <Pencil />
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="icon" title="Delete" disabled={busy} onClick={() => { del.reset(); setRemoving(u); }}>
+                <Trash2 />
+              </Button>
+            </div>
           </li>
         ))}
         {users.isError ? <li className="p-3"><QueryError error={users.error} what="userpass users" /></li> : users.data?.length === 0 ? (
@@ -386,46 +557,70 @@ function UserpassConfig({ mount }: { mount: string }) {
       />
 
       {open ? (
-        <Dialog open onClose={() => setOpen(false)}>
-          <DialogHeader title="Add user" onClose={() => setOpen(false)} />
+        <Dialog open onClose={close} dismissible={!busy}>
+          <DialogHeader
+            title={editing ? `Edit user ${editing}` : "Add user"}
+            onClose={close}
+          />
           <form
             className="flex flex-col gap-4"
-            onSubmit={async (e) => {
-              e.preventDefault();
+            onSubmit={submit.run(async () => {
               setError(null);
-              // Writing a user is an upsert: an existing name would get its password reset.
-              if (users.data?.includes(username.trim())) {
-                setError(`User "${username.trim()}" already exists`);
-                return;
-              }
+              const name = username.trim();
+              if (!name) return setError("Username is required");
+              if (!editing && !password) return setError("Password is required");
+              // Writing a user is an upsert: a new name is created, an edited
+              // one is updated (an empty password keeps the current one).
+              // check a fresh list: someone may have added the name since it loaded
+              const blocked = editing ? null : await addGuard(users.refetch, load, name, userPath, lowerName);
+              if (blocked) return setError(blocked);
+              // an edit sends only what changed, so it can't undo someone else's change
+              const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
+                if (editing) {
+                  const body = newPolicies ? { token_policies: newPolicies } : {};
+                  await reread(load, editing, { fields: USERPASS_EDIT_FIELDS, body, before: loaded }, () => {
+                    close();
+                    void users.refetch();
+                  });
+                }
                 await create.mutateAsync({
-                  username: username.trim(),
-                  password,
-                  policies: policies ? policies.split(",").map((p) => p.trim()).filter(Boolean) : [],
+                  username: editing ?? lowerName(name), // the path the Add guard checked
+                  password: editing ? password || undefined : password,
+                  policies: newPolicies,
                 });
-                setOpen(false);
-                setUsername("");
-                setPassword("");
-                setPolicies("");
+                close();
               } catch (err) {
                 setError(errMsg(err));
               }
-            }}
+            })}
           >
             <Field label="Username">
-              <Input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
+              <Input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                disabled={!!editing}
+                className="font-mono"
+                autoFocus={!editing}
+              />
             </Field>
             <Field label="Password">
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <Input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={editing ? "Leave blank to keep the current password" : undefined}
+                autoComplete="new-password"
+                autoFocus={!!editing}
+              />
             </Field>
             <Field label="Token policies (comma-separated)">
               <Input value={policies} onChange={(e) => setPolicies(e.target.value)} className="font-mono" placeholder="default" />
             </Field>
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">
-              <DialogCancel onClose={() => setOpen(false)} />
-              <Button type="submit" disabled={create.isPending}>Add</Button>
+              <DialogCancel onClose={close} disabled={busy} />
+              <Button type="submit" disabled={busy}>{editing ? "Save" : "Add"}</Button>
             </div>
           </form>
         </Dialog>
@@ -435,11 +630,17 @@ function UserpassConfig({ mount }: { mount: string }) {
 }
 
 // --- approle: roles + role-id / secret-id ---
+const APPROLE_EDIT_FIELDS: FieldSpec[] = [
+  { key: "token_policies", label: "Token policies", kind: "list", placeholder: "default" },
+];
+
 function ApproleConfig({ mount }: { mount: string }) {
   const roles = useApproleRoles(mount);
   const create = useCreateApproleRole(mount);
   const del = useDeleteApproleRole(mount);
+  const load = useApproleRole(mount);
   const [removing, setRemoving] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState<string | null>(null);
   const roleId = useApproleRoleId();
   const secretId = useGenerateSecretId();
   const [open, setOpen] = React.useState(false);
@@ -447,12 +648,37 @@ function ApproleConfig({ mount }: { mount: string }) {
   const [policies, setPolicies] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [creds, setCreds] = React.useState<{ role: string; roleId?: string; secretId?: string } | null>(null);
+  const [initialPolicies, setInitialPolicies] = React.useState("");
+  const [loaded, setLoaded] = React.useState<Record<string, unknown> | null>(null);
+  const rolePath = (r: string) => `auth/${mountPath(mount)}/role/${r}`;
+  const canEdit = useCanEdit((roles.data ?? []).map(rolePath));
+  const submit = useSubmitOnce();
+  const addGuard = useAddGuard();
+  const busy = load.isPending || create.isPending || submit.saving;
+
+  function openDialog(role: string | null, data: Record<string, unknown> | null) {
+    const rolePolicies = roleFormValues(APPROLE_EDIT_FIELDS, data).token_policies ?? "";
+    setLoaded(data);
+    setEditing(role);
+    setName(role ?? "");
+    setPolicies(rolePolicies);
+    setInitialPolicies(rolePolicies);
+    setError(null);
+    setOpen(true);
+  }
+
+  function editRole(r: string) {
+    return load
+      .mutateAsync(r)
+      .then((data) => openDialog(r, data))
+      .catch(toastError);
+  }
 
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium">Roles</h3>
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        <Button size="sm" variant="outline" onClick={() => openDialog(null, null)} disabled={busy || roles.isLoading}>
           <Plus /> Add role
         </Button>
       </div>
@@ -481,7 +707,12 @@ function ApproleConfig({ mount }: { mount: string }) {
               >
                 Generate secret-id
               </Button>
-              <Button variant="ghost" size="icon" title="Delete" onClick={() => { del.reset(); setRemoving(r); }}>
+              {canEdit(rolePath(r)) ? (
+                <Button variant="ghost" size="icon" title="Edit" disabled={busy} onClick={() => { del.reset(); editRole(r); }}>
+                  <Pencil />
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="icon" title="Delete" disabled={busy} onClick={() => { del.reset(); setRemoving(r); }}>
                 <Trash2 />
               </Button>
             </div>
@@ -524,36 +755,52 @@ function ApproleConfig({ mount }: { mount: string }) {
       ) : null}
 
       {open ? (
-        <Dialog open onClose={() => setOpen(false)}>
-          <DialogHeader title="Add role" onClose={() => setOpen(false)} />
+        <Dialog open onClose={() => setOpen(false)} dismissible={!busy}>
+          <DialogHeader
+            title={editing ? `Edit role ${editing}` : "Add role"}
+            onClose={() => setOpen(false)}
+          />
           <form
             className="flex flex-col gap-4"
-            onSubmit={async (e) => {
-              e.preventDefault();
+            onSubmit={submit.run(async () => {
               setError(null);
+              if (!name.trim()) return setError("Name is required");
+              // Writing a role is an upsert: adding an existing name would overwrite it.
+              const blocked = editing ? null : await addGuard(roles.refetch, load, name.trim(), rolePath, lowerName);
+              if (blocked) return setError(blocked);
+              const newPolicies = editing && policies === initialPolicies ? undefined : splitList(policies);
               try {
-                await create.mutateAsync({
-                  name: name.trim(),
-                  policies: policies ? policies.split(",").map((p) => p.trim()).filter(Boolean) : [],
-                });
+                if (editing) {
+                  const body = newPolicies ? { token_policies: newPolicies } : {};
+                  await reread(load, editing, { fields: APPROLE_EDIT_FIELDS, body, before: loaded }, () => {
+                    setOpen(false);
+                    void roles.refetch();
+                  });
+                }
+                // Settings not shown here are kept by the update.
+                await create.mutateAsync({ name: editing ?? lowerName(name.trim()), policies: newPolicies });
                 setOpen(false);
-                setName("");
-                setPolicies("");
               } catch (err) {
                 setError(errMsg(err));
               }
-            }}
+            })}
           >
             <Field label="Role name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} className="font-mono" autoFocus />
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={!!editing}
+                className="font-mono"
+                autoFocus={!editing}
+              />
             </Field>
             <Field label="Token policies (comma-separated)">
-              <Input value={policies} onChange={(e) => setPolicies(e.target.value)} className="font-mono" placeholder="default" />
+              <Input value={policies} onChange={(e) => setPolicies(e.target.value)} className="font-mono" placeholder="default" autoFocus={!!editing} />
             </Field>
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">
-              <DialogCancel onClose={() => setOpen(false)} />
-              <Button type="submit" disabled={create.isPending}>Add</Button>
+              <DialogCancel onClose={() => setOpen(false)} disabled={busy} />
+              <Button type="submit" disabled={busy}>{editing ? "Save" : "Add"}</Button>
             </div>
           </form>
         </Dialog>
@@ -629,21 +876,21 @@ function EnableDialog({
 
 // --- generic config + roles, driven by per-type field specs ---
 
-type FieldSpec = {
-  key: string;
-  label: string;
-  kind?: "text" | "password" | "textarea" | "list" | "json";
-  placeholder?: string;
-  /** Prefilled when adding a new role. `{redirect_uri}` expands to this app's
-   *  OIDC callback so OIDC roles work out of the box. */
-  default?: string;
-};
-
 const REDIRECT_URI_TOKEN = "{redirect_uri}";
 
 type MethodSpec = {
   config: FieldSpec[];
-  roles?: { base: string; label: string; addLabel: string; fields: FieldSpec[] };
+  roles?: {
+    base: string;
+    label: string;
+    addLabel: string;
+    fields: FieldSpec[];
+    /** Settings the backend resets to defaults when an update omits them, so
+     *  an edit resends their current values from the read. */
+    keep?: string[];
+    /** The write's ACL is evaluated on the name as typed, not lowercased. */
+    caseSensitiveAcl?: boolean;
+  };
 };
 
 const ROLE = {
@@ -680,6 +927,8 @@ const FIELD_SPECS: Record<string, MethodSpec> = {
         { key: "allowed_redirect_uris", label: "Allowed redirect URIs", kind: "list" },
         { key: "role_type", label: "Role type", placeholder: "oidc or jwt" },
       ],
+      keep: ["role_type", "bound_claims_type", "callback_mode", "oidc_disable_confirmation"],
+      caseSensitiveAcl: true,
     },
   },
   kubernetes: {
@@ -693,8 +942,16 @@ const FIELD_SPECS: Record<string, MethodSpec> = {
       fields: [
         { key: "bound_service_account_names", label: "Service account names", kind: "list", placeholder: "vault-auth" },
         { key: "bound_service_account_namespaces", label: "Namespaces", kind: "list", placeholder: "default" },
+        // Namespaces matching this selector are allowed too, so it must not be hidden.
+        {
+          key: "bound_service_account_namespace_selector",
+          label: "Namespace selector (also allowed)",
+          kind: "textarea", // YAML selectors are multi-line
+          placeholder: '{"matchLabels":{"team":"payments"}}',
+        },
         { key: "token_policies", label: "Token policies", kind: "list", placeholder: "default" },
       ],
+      keep: ["bound_service_account_namespace_selector"],
     },
   },
   cert: {
@@ -727,33 +984,6 @@ FIELD_SPECS.oidc = {
     ),
   },
 };
-
-function buildBody(fields: FieldSpec[], vals: Record<string, string>) {
-  const body: Record<string, unknown> = {};
-  for (const f of fields) {
-    const raw = vals[f.key];
-    if (raw == null || raw === "") continue;
-    if (f.kind === "list") {
-      body[f.key] = raw.split(",").map((s) => s.trim()).filter(Boolean);
-      continue;
-    }
-    if (f.kind === "json") {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        throw new Error(`${f.label} must be valid JSON`);
-      }
-      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error(`${f.label} must be a JSON object`);
-      }
-      body[f.key] = parsed;
-      continue;
-    }
-    body[f.key] = raw;
-  }
-  return body;
-}
 
 function DynField({
   field,
@@ -862,36 +1092,61 @@ function RolesPanel({
   const roles = useAuthRoles(mount, spec.base);
   const create = useCreateAuthRole(mount, spec.base);
   const del = useDeleteAuthRole(mount, spec.base);
+  const load = useAuthRole(mount, spec.base);
   const [removing, setRemoving] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState<string | null>(null);
   const uiConfig = useUiConfig();
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [vals, setVals] = React.useState<Record<string, string>>({});
+  const [initial, setInitial] = React.useState<Record<string, string>>({});
+  const [loaded, setLoaded] = React.useState<Record<string, unknown> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const rolePath = (r: string) => `auth/${mountPath(mount)}/${spec.base}/${r}`;
+  const aclName = spec.caseSensitiveAcl ? typedName : lowerName;
+  const canEdit = useCanEdit((roles.data ?? []).map(rolePath));
+  const submit = useSubmitOnce();
+  const addGuard = useAddGuard();
+  const busy = load.isPending || create.isPending || submit.saving;
+
+  function addRole() {
+    // Prefer the OPENBAO_UI_PUBLIC_URL override so a manually-created
+    // OIDC role registers the same redirect URI the login route sends.
+    const redirectUri = oidcCallbackUrl(uiConfig.data?.publicUrl);
+    const init: Record<string, string> = {};
+    for (const f of spec.fields) {
+      if (f.default != null) {
+        init[f.key] = f.default.replace(REDIRECT_URI_TOKEN, redirectUri);
+      }
+    }
+    setEditing(null);
+    setName("");
+    setVals(init);
+    setError(null);
+    setOpen(true);
+  }
+
+  function editRole(r: string) {
+    return load
+      .mutateAsync(r)
+      .then((data) => {
+        const values = roleFormValues(spec.fields, data);
+        setEditing(r);
+        setName(r);
+        setVals(values);
+        setInitial(values);
+        setLoaded(data);
+        setError(null);
+        setOpen(true);
+      })
+      .catch(toastError);
+  }
 
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium">{spec.label}</h3>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            // Prefer the OPENBAO_UI_PUBLIC_URL override so a manually-created
-            // OIDC role registers the same redirect URI the login route sends.
-            const redirectUri = oidcCallbackUrl(uiConfig.data?.publicUrl);
-            const init: Record<string, string> = {};
-            for (const f of spec.fields) {
-              if (f.default != null) {
-                init[f.key] = f.default.replace(REDIRECT_URI_TOKEN, redirectUri);
-              }
-            }
-            setName("");
-            setVals(init);
-            setError(null);
-            setOpen(true);
-          }}
-        >
+        <Button size="sm" variant="outline" onClick={addRole} disabled={busy || roles.isLoading}>
           <Plus /> {spec.addLabel}
         </Button>
       </div>
@@ -899,9 +1154,16 @@ function RolesPanel({
         {(roles.data ?? []).map((r) => (
           <li key={r} className="flex items-center justify-between px-3 py-2 text-sm">
             <span className="font-mono">{r}</span>
-            <Button variant="ghost" size="icon" title="Delete" onClick={() => { del.reset(); setRemoving(r); }}>
-              <Trash2 />
-            </Button>
+            <div className="flex items-center gap-1">
+              {canEdit(rolePath(r)) ? (
+                <Button variant="ghost" size="icon" title="Edit" disabled={busy} onClick={() => { del.reset(); editRole(r); }}>
+                  <Pencil />
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="icon" title="Delete" disabled={busy} onClick={() => { del.reset(); setRemoving(r); }}>
+                <Trash2 />
+              </Button>
+            </div>
           </li>
         ))}
         {roles.isError ? <li className="p-3"><QueryError error={roles.error} what={`${spec.label.toLowerCase()} roles`} /></li> : roles.data?.length === 0 ? (
@@ -925,24 +1187,50 @@ function RolesPanel({
       />
 
       {open ? (
-        <Dialog open onClose={() => setOpen(false)} className="max-w-lg">
-          <DialogHeader title={spec.addLabel} onClose={() => setOpen(false)} />
+        <Dialog
+          open
+          onClose={() => setOpen(false)}
+          className="max-h-[min(90dvh,calc(100dvh-2rem))] max-w-lg overflow-y-auto"
+          dismissible={!busy}
+        >
+          <DialogHeader
+            title={editing ? `Edit ${editing}` : spec.addLabel}
+            onClose={() => setOpen(false)}
+          />
           <form
             className="flex flex-col gap-3"
-            onSubmit={async (e) => {
-              e.preventDefault();
+            onSubmit={submit.run(async () => {
               setError(null);
               if (!name.trim()) return setError("Name is required");
+              // Writing a role is an upsert: adding an existing name would overwrite it.
+              const blocked = editing ? null : await addGuard(roles.refetch, load, name.trim(), rolePath, aclName);
+              if (blocked) return setError(blocked);
               try {
-                await create.mutateAsync({ name: name.trim(), body: buildBody(spec.fields, vals) });
+                // Fields not shown here are kept by the update.
+                let body = buildBody(spec.fields, vals, editing ? initial : undefined);
+                if (editing) {
+                  const current = await reread(load, editing, { fields: spec.fields, body, before: loaded }, () => {
+                    setOpen(false);
+                    void roles.refetch();
+                  });
+                  const kept = (spec.keep ?? []).filter((k) => current?.[k] != null).map((k) => [k, current[k]]);
+                  body = { ...Object.fromEntries(kept), ...body };
+                }
+                await create.mutateAsync({ name: editing ?? aclName(name.trim()), body });
                 setOpen(false);
               } catch (err) {
                 setError(errMsg(err));
               }
-            }}
+            })}
           >
             <Field label="Name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} className="font-mono" autoFocus />
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={!!editing}
+                className="font-mono"
+                autoFocus={!editing}
+              />
             </Field>
             {spec.fields.map((f) => (
               <DynField
@@ -954,8 +1242,8 @@ function RolesPanel({
             ))}
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">
-              <DialogCancel onClose={() => setOpen(false)} />
-              <Button type="submit" disabled={create.isPending}>Save</Button>
+              <DialogCancel onClose={() => setOpen(false)} disabled={busy} />
+              <Button type="submit" disabled={busy}>Save</Button>
             </div>
           </form>
         </Dialog>
