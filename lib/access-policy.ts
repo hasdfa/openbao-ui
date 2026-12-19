@@ -8,6 +8,9 @@
 //   "shared/stripe/config" -> <mount>/data/shared/stripe/config  (one secret)
 //   "*"                    -> <mount>/data/*                (the whole environment)
 //
+// With `listRoots`, each mount-per-environment target also gets a filtered
+// `list` on <mount>/metadata, which is how the UI discovers projects.
+//
 // Supports both physical layouts:
 //   - mount per environment:        { mount: "prod" }                    -> prod/data/<p>
 //   - single mount with env folders:{ mount: "secret", envPath: "prod" } -> secret/data/prod/<p>
@@ -22,6 +25,7 @@ export type AccessScope = {
   envs: EnvTarget[];
   level: AccessLevel;
   paths?: string[]; // env-relative path suffixes; empty = whole environment ("*")
+  listRoots?: boolean; // add the filtered project-discovery list; see supportsListFilter
 };
 
 const strip = (s: string) => s.replace(/^\/+|\/+$/g, "");
@@ -52,6 +56,17 @@ const META_CAPS: Record<AccessLevel, string[]> = {
 
 const capsList = (c: string[]) => c.map((x) => `"${x}"`).join(", ");
 
+// Drops LIST entries whose `<list path><key>` the token can't access (OpenBao ≥ 2.4;
+// older servers reject the whole policy). See "Filtering list or scan results".
+const LIST_RESPONSE_FILTER = "{{ .path }}{{ .key }}";
+
+/** False only for a version (from sys/seal-status) known to predate the LIST response filter.
+ *  An unrecognised version gets the filter: a server that rejects it fails the write loudly. */
+export function supportsListFilter(version: string): boolean {
+  const m = /^v?(\d+)\.(\d+)\.\d+(?:[-+]\S*)?$/.exec(version);
+  return !m || Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 4);
+}
+
 /**
  * Build an ACL policy (HCL) granting `level` on the chosen `paths` within each
  * environment. Paths are de-duplicated and stably ordered. Empty `paths` grants
@@ -63,10 +78,13 @@ export function buildAccessPolicy(scope: AccessScope): string {
 
   const blocks: string[] = [];
   const seen = new Set<string>();
-  const add = (path: string, caps: string[]) => {
+  const add = (path: string, caps: string[], filter?: string) => {
     if (seen.has(path)) return;
     seen.add(path);
-    blocks.push(`path "${path}" {\n  capabilities = [${capsList(caps)}]\n}`);
+    const body = filter
+      ? `  capabilities = [${capsList(caps)}]\n  list_scan_response_keys_filter_path = "${filter}"`
+      : `  capabilities = [${capsList(caps)}]`;
+    blocks.push(`path "${path}" {\n${body}\n}`);
   };
 
   for (const env of scope.envs) {
@@ -77,6 +95,13 @@ export function buildAccessPolicy(scope: AccessScope): string {
     for (const p of list) {
       add(`${dataPrefix}/${p}`, DATA_CAPS[scope.level]);
       add(`${metaPrefix}/${p}`, META_CAPS[scope.level]);
+    }
+  }
+  // After every explicit grant, so a discovery rule never displaces one.
+  // Project discovery lists only mount roots, so env folders get none.
+  if (scope.listRoots) {
+    for (const env of scope.envs) {
+      if (env.envPath === undefined) add(`${policyPath(env.mount)}/metadata`, ["list"], LIST_RESPONSE_FILTER);
     }
   }
 

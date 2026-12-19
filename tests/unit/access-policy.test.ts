@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildAccessPolicy } from "@/lib/access-policy";
+import { buildAccessPolicy, supportsListFilter } from "@/lib/access-policy";
 
 describe("buildAccessPolicy", () => {
   it("grants the selected paths across mount-per-env targets (editor)", () => {
@@ -72,5 +72,58 @@ describe("buildAccessPolicy", () => {
     });
     expect(hcl.match(/path "prod\/data\/payments\/\*"/g)?.length).toBe(1);
     expect(hcl).not.toContain("//");
+  });
+
+  it("grants a filtered list on each mount root when listRoots is set", () => {
+    const hcl = buildAccessPolicy({
+      envs: [{ mount: "prod" }, { mount: "dev" }],
+      level: "viewer",
+      paths: ["payments/*", "payments/*"],
+      listRoots: true,
+    });
+    const block = (mount: string) =>
+      `path "${mount}/metadata" {\n  capabilities = ["list"]\n  list_scan_response_keys_filter_path = "{{ .path }}{{ .key }}"\n}`;
+    expect(hcl).toContain(block("prod"));
+    expect(hcl).toContain(block("dev"));
+    expect(hcl.match(/list_scan_response_keys_filter_path/g)?.length).toBe(2);
+  });
+
+  it("adds no root list unless asked", () => {
+    const hcl = buildAccessPolicy({ envs: [{ mount: "prod" }], level: "viewer", paths: ["payments/*"] });
+    expect(hcl).not.toContain('path "prod/metadata" {');
+    expect(hcl).not.toContain("list_scan_response_keys_filter_path");
+  });
+
+  it("adds no root list for env folders, keeping nested folder grants intact", () => {
+    const hcl = buildAccessPolicy({
+      envs: [{ mount: "secret", envPath: "prod/app" }, { mount: "secret", envPath: "prod" }],
+      level: "admin",
+      paths: ["app"],
+      listRoots: true,
+    });
+    expect(hcl).not.toContain("list_scan_response_keys_filter_path");
+    expect(hcl).toContain(
+      'path "secret/metadata/prod/app" {\n  capabilities = ["create", "read", "update", "delete", "list"]\n}',
+    );
+  });
+});
+
+describe("supportsListFilter", () => {
+  it.each([
+    ["2.4.0", true],
+    ["v2.4.1", true],
+    ["2.7.3", true],
+    ["2.10.0", true],
+    ["3.0.0", true],
+    ["2.4.0-beta1", true],
+    ["(version unknown)", true],
+    ["", true],
+    ["2.3.", true],
+    ["2.3.unknown", true],
+    ["2.3.2", false],
+    ["v2.3.0-beta1", false],
+    ["1.9.0", false],
+  ])("%s -> %s", (version, ok) => {
+    expect(supportsListFilter(version)).toBe(ok);
   });
 });
