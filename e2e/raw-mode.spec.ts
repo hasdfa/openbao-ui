@@ -72,10 +72,14 @@ test("raw mode shows engines as they are and drops the managed features", async 
 
     // A secret created with a nested name opens in its own folder; its folders are crumbs.
     await newSecret.click();
-    await page.fill("#secret-name", `${f}/nested/db`);
     const dialog = page.getByRole("dialog");
     await dialog.getByPlaceholder("key").first().fill("user");
     await dialog.getByPlaceholder("value").first().fill("app");
+    // A dot segment would be written under one path and opened under another.
+    await page.fill("#secret-name", `./${f}/nested/db`);
+    await dialog.getByRole("button", { name: "Create secret" }).click();
+    await expect(dialog.getByText("Path segments cannot be . or ..")).toBeVisible();
+    await page.fill("#secret-name", `${f}/nested/db`);
     await dialog.getByRole("button", { name: "Create secret" }).click();
     await expect(crumb(`${mount}/${f}`)).toBeVisible();
     await expect(crumb(`${mount}/${f}/nested`)).toBeVisible();
@@ -83,10 +87,13 @@ test("raw mode shows engines as they are and drops the managed features", async 
     // The list and New secret follow it there, not the folder the dialog was opened in.
     await expect(page).toHaveURL(new RegExp(`/ui2/secrets/${mount}/${f}/nested\\?secret=`));
 
+    // Ten folders whose crumbs wrap to many rows on a phone.
+    const deep = `${f}/${["deploy", "billing-service", "production", "eu-west-1", "cluster-blue", "payments", "platform", "release-2026", "component-api"].join("/")}/db`;
     for (const path of [
       `${mount}/data/${f}/prod/payments/db`,
       `${mount}/data/${f}/dev/payments/db`,
       `${mount}/data/${f}/same`,
+      `${mount}/data/${deep}`,
       `secret/data/${f}/prod/payments/db`,
       // Next leaves a catch-all of exactly `__PAGE__` out of the route params.
       `secret/data/__PAGE__/${f}`,
@@ -138,6 +145,7 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await expect(current).toHaveText("db");
     await expect(header.locator('a[href$="/payments/db"]')).toHaveCount(0);
     expect(await copied()).toBe(`${mount}/${f}/dev/payments/db`);
+    await expect(page.getByText("version 1", { exact: true })).toBeVisible();
     await page.waitForLoadState("networkidle");
     page.off("request", record);
     expect(strayReads).toEqual([]);
@@ -172,6 +180,13 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await expect(page.locator(`a[href="/ui2/secrets/${mount}/${f}"]`)).toBeVisible();
     await expect(current).toHaveCount(0);
     await expect(page.getByRole("columnheader", { name: "Value", exact: true })).toBeVisible();
+
+    // On a phone a deep path scrolls inside the header, so the open secret stays on screen.
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/ui2/secrets/${mount}?secret=${deep}`);
+    await expect(current).toHaveText("db");
+    await expect(page.getByText("version 1", { exact: true })).toBeInViewport();
+    await page.setViewportSize({ width: 1366, height: 900 });
 
     // A failed save names the mount, never a managed-mode label for it.
     await page.route("**/api/labels?*", (route) =>
