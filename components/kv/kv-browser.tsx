@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, GitCompare, Plus } from "lucide-react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
@@ -88,8 +88,10 @@ export function KvBrowser({
   // Raw mode lists the open secret's own folder, so the breadcrumb, the list and
   // New secret always name the same place (a shared link, a nested create).
   const folderSegs = open ? open.split("/").slice(0, -1) : segments;
+  // Only on a confirmed mount: a failed lookup splits the URL at the wrong place.
+  const known = !!useMounts().data?.[`${mount}/`];
   const moveTo =
-    open && folderSegs.join("/") !== segments.join("/")
+    known && open && folderSegs.join("/") !== segments.join("/")
       ? `${secretsHref(mount, ...folderSegs)}?${new URLSearchParams({ secret: open })}`
       : null;
   // Only the address bar follows; the right folder is already listed. Runs once per
@@ -122,6 +124,7 @@ function ScopedKvBrowser({
 }) {
   const fullPath = segments.join("/");
   const { raw } = useTransport();
+  const qc = useQueryClient();
 
   // The URL path is normally a folder. But a deep link (or pasted URL) can point
   // straight at a secret (leaf), where listing it as a folder 404s. Detect that
@@ -507,6 +510,8 @@ function ScopedKvBrowser({
             list.refetch();
             // An empty folder's own 404 is cached apart from `list`, its parent's listing.
             probe.refetch();
+            // A nested name lands in another folder, which raw mode lists next.
+            qc.invalidateQueries({ queryKey: ["kv-list", namespace, mount, p.split("/").slice(0, -1).join("/")] });
             // Opening the new secret swaps the table for the list beside it,
             // which drops staged edits: ask first, and stay if the answer is no.
             guard(() => setSelected(p));

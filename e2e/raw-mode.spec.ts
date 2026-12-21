@@ -146,6 +146,8 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await expect(header.locator('a[href$="/payments/db"]')).toHaveCount(0);
     expect(await copied()).toBe(`${mount}/${f}/dev/payments/db`);
     await expect(page.getByText("version 1", { exact: true })).toBeVisible();
+    // "version 1" is metadata; the field proves the secret's data loaded too.
+    await expect(page.getByRole("button", { name: "Show user", exact: true })).toBeVisible();
     await page.waitForLoadState("networkidle");
     page.off("request", record);
     expect(strayReads).toEqual([]);
