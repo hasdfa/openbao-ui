@@ -24,6 +24,8 @@ test("raw mode shows engines as they are and drops the managed features", async 
   await expect(page.getByRole("button", { name: "Enable KV engine" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New project" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Projects" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Structure" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Compare" })).toHaveCount(0);
 
   // A nested mount path is enabled, opened and disabled under its real name.
   const mount = `team/raw-${Date.now()}`;
@@ -46,8 +48,114 @@ test("raw mode shows engines as they are and drops the managed features", async 
   const listed = page.waitForRequest((r) => new URL(r.url()).pathname === `/ui2/api/bao/${mount}/metadata/`);
   await page.locator(`a[href="/ui2/secrets/${mount}"]`).click();
   await listed;
-  await expect(page.getByRole("button", { name: "Switch environment" })).toContainText(mount);
-  await expect(page.getByRole("button", { name: "New secret" })).toBeVisible();
+  // The KV browser is the plain path: no project or environment reading of it.
+  const header = page.locator("header").filter({ has: page.getByRole("button", { name: "New secret", exact: true }) });
+  const crumb = (path: string) => header.locator(`a[href="/ui2/secrets/${path}"]`);
+  const current = header.locator('[aria-current="page"]');
+  await expect(page.getByRole("button", { name: "Switch environment" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Switch project" })).toHaveCount(0);
+  await expect(crumb(mount)).toHaveText(mount);
+  await expect(page.getByText("This engine is empty")).toBeVisible();
+  await expect(page.getByText("This environment is empty")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New secret", exact: true })).toBeVisible();
+
+  // A secret created with a nested name opens at its full path; its folders are crumbs.
+  const f = `plain-${Date.now()}`;
+  await page.getByRole("button", { name: "New secret", exact: true }).click();
+  await page.fill("#secret-name", `${f}/nested/db`);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByPlaceholder("key").first().fill("user");
+  await dialog.getByPlaceholder("value").first().fill("app");
+  await dialog.getByRole("button", { name: "Create secret" }).click();
+  await expect(crumb(`${mount}/${f}`)).toBeVisible();
+  await expect(crumb(`${mount}/${f}/nested`)).toBeVisible();
+  await expect(current).toHaveText("db");
+
+  const bao = (method: string, path: string, body?: unknown) =>
+    page.evaluate(
+      async ([m, p, b]) =>
+        (await fetch(`/ui2/api/bao/${p}`, { method: m, headers: { "Content-Type": "application/json" }, body: b ?? undefined })).status,
+      [method, path, body === undefined ? null : JSON.stringify(body)] as const,
+    );
+  for (const path of [`${mount}/data/${f}/prod/payments/db`, `${mount}/data/${f}/dev/payments/db`, `secret/data/${f}/prod/payments/db`]) {
+    expect(await bao("POST", path, { data: { user: "app" } }), path).toBe(200);
+  }
+  try {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const copied = async () => {
+      await header.getByRole("button", { name: "Copy", exact: true }).click();
+      return page.evaluate(() => navigator.clipboard.readText());
+    };
+
+    // Deep in the mount: nothing is read from another mount or from this mount's root.
+    const strayReads: string[] = [];
+    const record = (r: { url(): string }) => {
+      const { pathname } = new URL(r.url());
+      if (pathname.startsWith("/ui2/api/bao/secret/") || pathname === `/ui2/api/bao/${mount}/metadata/`) {
+        strayReads.push(r.url());
+      }
+    };
+    page.on("request", record);
+    await page.goto(`/ui2/secrets/${mount}/${f}/prod/payments?with=secret`);
+    await expect(crumb(mount)).toBeVisible();
+    await expect(crumb(`${mount}/${f}/prod`)).toBeVisible();
+    await expect(crumb(`${mount}/${f}/prod/payments`)).toBeVisible();
+    for (const name of ["Switch project", "Switch environment", "Environments shown side by side"]) {
+      await expect(page.getByRole("button", { name }), name).toHaveCount(0);
+    }
+    await expect(page.getByRole("columnheader", { name: "Value", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "secret", exact: true })).toHaveCount(0);
+    await expect(page.getByText("This path in")).toHaveCount(0);
+    await page.getByRole("button", { name: /^db/ }).click();
+    await expect(current).toHaveText("db");
+    await expect(page.getByText("version 1", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Compare" })).toHaveCount(0);
+    expect(await copied()).toBe(`${mount}/${f}/prod/payments/db`);
+    await page.waitForLoadState("networkidle");
+    page.off("request", record);
+    expect(strayReads).toEqual([]);
+
+    // A shared link with stray slashes still names the secret by its real path.
+    await page.goto(`/ui2/secrets/${mount}?secret=/${f}/dev/payments/db/`);
+    await expect(crumb(`${mount}/${f}`)).toBeVisible();
+    await expect(crumb(`${mount}/${f}/dev`)).toBeVisible();
+    await expect(crumb(`${mount}/${f}/dev/payments`)).toBeVisible();
+    await expect(current).toHaveText("db");
+    await expect(header.locator('a[href$="/payments/db"]')).toHaveCount(0);
+    expect(await copied()).toBe(`${mount}/${f}/dev/payments/db`);
+
+    // `?secret=/` is no secret: the folder stays open.
+    await page.goto(`/ui2/secrets/${mount}?secret=/`);
+    await expect(page.locator(`a[href="/ui2/secrets/${mount}/${f}"]`)).toBeVisible();
+    await expect(current).toHaveCount(0);
+    await expect(page.getByText("Loading…")).toHaveCount(0);
+
+    // A failed save names the mount, never a managed-mode label for it.
+    await page.route("**/api/labels?*", (route) =>
+      route.fulfill({ json: { labels: [{ scope: "environment", ref: `${mount}/`, label: "Raw Label" }] } }),
+    );
+    await page.goto(`/ui2/secrets/${mount}/${f}/prod/payments`);
+    await page.getByRole("button", { name: "Add field to db" }).click();
+    await page.getByLabel("New field name").fill("user");
+    await page.getByLabel("Value", { exact: true }).fill("x");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    // Exact text: the mount prefix, and no "Raw Label".
+    await expect(page.getByRole("alert").filter({ hasText: "user already exists here." })).toHaveText(
+      `${mount}: user already exists here.`,
+    );
+    await page.getByRole("button", { name: "Discard" }).click();
+    await page.getByRole("button", { name: "Add field to db" }).click();
+    await page.getByLabel("New field name").fill("token");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const noValue = page.getByRole("alert").filter({ hasText: "token has no value yet." });
+    await expect(noValue).toBeVisible();
+    await expect(noValue).not.toContainText("environment");
+    await page.getByRole("button", { name: "Discard" }).click();
+    await page.unroute("**/api/labels?*");
+  } finally {
+    await bao("DELETE", `secret/metadata/${f}/prod/payments/db`);
+  }
+
   await page.goto("/ui2/secrets");
   await page.getByRole("button", { name: `Disable ${mount}/` }).click();
   await page.locator("#confirm-input").fill(mount);
@@ -59,12 +167,14 @@ test("raw mode shows engines as they are and drops the managed features", async 
   await expect(page.getByRole("link", { name: "Team" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Project credentials" })).toHaveCount(0);
 
-  for (const path of ["access/team", "access/project-credentials", "secrets/projects"]) {
+  for (const path of ["access/team", "access/project-credentials", "secrets/projects", "secrets/structure", "secrets/compare"]) {
     await page.goto(`/ui2/${path}`);
     await expect(page.getByText("Not available in raw mode"), path).toBeVisible();
   }
   await page.goto("/ui2/guides");
   await expect(page.getByRole("heading", { name: "Integration guides" })).toBeVisible();
+  await expect(page.getByLabel("KV engine")).toBeVisible();
+  await expect(page.getByText("Environment", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "AppRole", exact: true }).click();
   await expect(page.getByText("1. Create the app identity")).toBeVisible();
   await expect(page.getByRole("button", { name: "Create it for me" })).toHaveCount(0);
