@@ -77,32 +77,39 @@ export function KvScopeBar({
   const projectSeg = segments[0];
   const projectOpt = projects.find((p) => p.project === projectSeg);
   const { raw } = useTransport();
-  const pathSegs = raw && secret ? [mount, ...secret.split("/")] : [mount, ...segments];
+  const pathSegs = [mount, ...(secret ? secret.split("/") : segments)];
   const fullPath = pathSegs.join("/");
 
   const hrefFor = (m: string) => secretsHref(m, ...segments) + queryFor(m);
 
   // Also the way back up: the chips above switch scope, these walk it.
   // Without this the mount root has no affordance at all.
+  // Raw mode: the path is the whole header, so it wraps and keeps 44px phone targets.
+  const crumb = raw
+    ? "flex min-h-11 items-center break-all sm:min-h-0 sm:py-0.5"
+    : "truncate py-0.5";
   const breadcrumb = (
     <span className="flex min-w-0 items-center gap-0.5">
       <span
         className={cn(
-          "flex min-w-0 items-center truncate font-mono",
-          raw ? "text-sm text-muted-foreground" : "text-xs text-muted-foreground",
+          "flex min-w-0 items-center font-mono text-muted-foreground",
+          raw ? "flex-wrap text-sm" : "truncate text-xs",
         )}
       >
         {pathSegs.map((seg, i) => (
           <React.Fragment key={i}>
             {i > 0 ? <span aria-hidden>/</span> : null}
-            {raw && secret && i === pathSegs.length - 1 ? (
-              <span aria-current="page" className="truncate py-0.5 text-foreground">
+            {secret && i === pathSegs.length - 1 ? (
+              <span aria-current="page" className={cn(crumb, "text-foreground")}>
                 {seg}
               </span>
             ) : (
               <Link
                 href={secretsHref(...pathSegs.slice(0, i + 1)) + queryFor(mount)}
-                className="truncate rounded-sm py-0.5 transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                className={cn(
+                  crumb,
+                  "rounded-sm transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                )}
               >
                 {seg}
               </Link>
@@ -112,7 +119,7 @@ export function KvScopeBar({
       </span>
       <CopyButton
         value={fullPath}
-        className="size-6 shrink-0 [&_svg]:size-3.5"
+        className={cn("shrink-0 [&_svg]:size-3.5", raw ? "size-11 sm:size-6" : "size-6")}
       />
     </span>
   );

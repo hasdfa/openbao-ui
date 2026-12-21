@@ -3,7 +3,7 @@
 import { ChevronLeft, GitCompare, Plus } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 
 import {
@@ -44,6 +44,7 @@ import {
 import { labelKey, useLabels } from "@/lib/labels";
 import { useNamespace } from "@/lib/namespace";
 import { cn } from "@/lib/utils";
+import { secretsHref } from "@/lib/secrets-href";
 import { allows, usePathCaps } from "@/lib/acl";
 import { useTransport } from "@/lib/transport-context";
 import { useUnsavedGuard } from "@/lib/unsaved";
@@ -63,6 +64,9 @@ function listingOf(there: CrossEnv[string] | undefined): ValueColumn["listing"] 
   return secrets > KV_FOLDER_VALUES_LIMIT ? "too-many" : "ok";
 }
 
+/** A raw-mode `?secret=` without empty segments: `/a//b/` is `a/b`, `/` is none. */
+const plainPath = (p: string | null) => p?.split("/").filter(Boolean).join("/") || null;
+
 export function KvBrowser({
   mount,
   segments,
@@ -71,6 +75,23 @@ export function KvBrowser({
   segments: string[];
 }) {
   const { namespace } = useNamespace();
+  const { raw } = useTransport();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const open = raw ? plainPath(searchParams.get("secret")) : null;
+  // Raw mode lists the open secret's own folder, so the breadcrumb, the list and
+  // New secret always name the same place (a shared link, a nested create).
+  const parent = open?.split("/").slice(0, -1);
+  const moveTo =
+    open && parent && parent.join("/") !== segments.join("/") &&
+    // A URL drops `.` and `..` segments, so moving there would never settle.
+    !parent.some((s) => s === "." || s === "..")
+      ? `${secretsHref(mount, ...parent)}?${new URLSearchParams({ secret: open })}`
+      : null;
+  React.useEffect(() => {
+    if (moveTo) router.replace(moveTo);
+  }, [moveTo, router]);
+  if (moveTo) return null;
   return (
     <ScopedKvBrowser
       key={`${namespace}:${mount}:${segments.join("/")}`}
@@ -126,8 +147,8 @@ function ScopedKvBrowser({
   // reload on every click. A path-style deep link to a leaf still auto-selects.
   const [autoLeaf, setAutoLeaf] = React.useState<string | null>(null);
   const param = searchParams.get("secret");
-  // Raw mode: trimmed like useKvSecret trims it, so `?secret=/` means no secret.
-  const selected = (raw ? param?.replace(/^\/+|\/+$/g, "") || null : param) ?? autoLeaf;
+  // Raw mode: without stray slashes, so `?secret=/` means no secret.
+  const selected = (raw ? plainPath(param) : param) ?? autoLeaf;
   const setSelected = React.useCallback((p: string | null) => {
     setAutoLeaf(null);
     const url = new URL(window.location.href);
