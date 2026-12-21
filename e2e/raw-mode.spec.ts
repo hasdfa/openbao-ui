@@ -1,6 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const TOKEN = process.env.E2E_TOKEN ?? "root";
+
+// As the signed-in user, through the BFF (the session cookie only goes with browser requests).
+const bao = (page: Page, method: string, path: string, body?: unknown) =>
+  page.evaluate(
+    async ([m, p, b]) =>
+      (await fetch(`/ui2/api/bao/${p}`, { method: m, headers: { "Content-Type": "application/json" }, body: b ?? undefined })).status,
+    [method, path, body === undefined ? null : JSON.stringify(body)] as const,
+  );
 
 // The default `pnpm e2e` stack is managed, so this needs a UI started in raw mode.
 test.skip(process.env.E2E_INVASIVE_MODE !== "raw", "Requires a UI running with OPENBAO_UI_INVASIVE_MODE=raw");
@@ -43,44 +51,41 @@ test("raw mode shows engines as they are and drops the managed features", async 
   });
   await page.getByRole("button", { name: "Enable engine" }).click();
   await expect(page.getByText("KV engine enabled")).toBeVisible();
-  expect(labelWrites).toEqual([]);
-  // The browser must list the nested mount itself, not treat `team` as the mount.
-  const listed = page.waitForRequest((r) => new URL(r.url()).pathname === `/ui2/api/bao/${mount}/metadata/`);
-  await page.locator(`a[href="/ui2/secrets/${mount}"]`).click();
-  await listed;
-  // The KV browser is the plain path: no project or environment reading of it.
-  const header = page.locator("header").filter({ has: page.getByRole("button", { name: "New secret", exact: true }) });
-  const crumb = (path: string) => header.locator(`a[href="/ui2/secrets/${path}"]`);
-  const current = header.locator('[aria-current="page"]');
-  await expect(page.getByRole("button", { name: "Switch environment" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Switch project" })).toHaveCount(0);
-  await expect(crumb(mount)).toHaveText(mount);
-  await expect(page.getByText("This engine is empty")).toBeVisible();
-  await expect(page.getByText("This environment is empty")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "New secret", exact: true })).toBeVisible();
-
-  // A secret created with a nested name opens at its full path; its folders are crumbs.
   const f = `plain-${Date.now()}`;
-  await page.getByRole("button", { name: "New secret", exact: true }).click();
-  await page.fill("#secret-name", `${f}/nested/db`);
-  const dialog = page.getByRole("dialog");
-  await dialog.getByPlaceholder("key").first().fill("user");
-  await dialog.getByPlaceholder("value").first().fill("app");
-  await dialog.getByRole("button", { name: "Create secret" }).click();
-  await expect(crumb(`${mount}/${f}`)).toBeVisible();
-  await expect(crumb(`${mount}/${f}/nested`)).toBeVisible();
-  await expect(current).toHaveText("db");
-
-  const bao = (method: string, path: string, body?: unknown) =>
-    page.evaluate(
-      async ([m, p, b]) =>
-        (await fetch(`/ui2/api/bao/${p}`, { method: m, headers: { "Content-Type": "application/json" }, body: b ?? undefined })).status,
-      [method, path, body === undefined ? null : JSON.stringify(body)] as const,
-    );
-  for (const path of [`${mount}/data/${f}/prod/payments/db`, `${mount}/data/${f}/dev/payments/db`, `secret/data/${f}/prod/payments/db`]) {
-    expect(await bao("POST", path, { data: { user: "app" } }), path).toBe(200);
-  }
   try {
+    expect(labelWrites).toEqual([]);
+    // The browser must list the nested mount itself, not treat `team` as the mount.
+    const listed = page.waitForRequest((r) => new URL(r.url()).pathname === `/ui2/api/bao/${mount}/metadata/`);
+    await page.locator(`a[href="/ui2/secrets/${mount}"]`).click();
+    await listed;
+    // The KV browser is the plain path: no project or environment reading of it.
+    const newSecret = page.getByRole("button", { name: "New secret", exact: true });
+    const header = page.locator("header").filter({ has: newSecret });
+    const crumb = (path: string) => header.locator(`a[href="/ui2/secrets/${path}"]`);
+    const current = header.locator('[aria-current="page"]');
+    await expect(page.getByRole("button", { name: "Switch environment" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Switch project" })).toHaveCount(0);
+    await expect(crumb(mount)).toHaveText(mount);
+    await expect(page.getByText("This engine is empty")).toBeVisible();
+    await expect(page.getByText("This environment is empty")).toHaveCount(0);
+
+    // A secret created with a nested name opens in its own folder; its folders are crumbs.
+    await newSecret.click();
+    await page.fill("#secret-name", `${f}/nested/db`);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByPlaceholder("key").first().fill("user");
+    await dialog.getByPlaceholder("value").first().fill("app");
+    await dialog.getByRole("button", { name: "Create secret" }).click();
+    await expect(crumb(`${mount}/${f}`)).toBeVisible();
+    await expect(crumb(`${mount}/${f}/nested`)).toBeVisible();
+    await expect(current).toHaveText("db");
+    // The list and New secret follow it there, not the folder the dialog was opened in.
+    await expect(page).toHaveURL(new RegExp(`/ui2/secrets/${mount}/${f}/nested\\?secret=`));
+
+    for (const path of [`${mount}/data/${f}/prod/payments/db`, `${mount}/data/${f}/dev/payments/db`, `secret/data/${f}/prod/payments/db`]) {
+      expect(await bao(page, "POST", path, { data: { user: "app" } }), path).toBe(200);
+    }
+
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     const copied = async () => {
       await header.getByRole("button", { name: "Copy", exact: true }).click();
@@ -115,8 +120,12 @@ test("raw mode shows engines as they are and drops the managed features", async 
     page.off("request", record);
     expect(strayReads).toEqual([]);
 
-    // A shared link with stray slashes still names the secret by its real path.
-    await page.goto(`/ui2/secrets/${mount}?secret=/${f}/dev/payments/db/`);
+    // A shared link with stray slashes opens the secret in its own folder, by its real path.
+    await page.goto(`/ui2/secrets/${mount}?secret=/${f}/dev//payments/db/`);
+    await expect(page).toHaveURL(
+      `/ui2/secrets/${mount}/${f}/dev/payments?${new URLSearchParams({ secret: `${f}/dev/payments/db` })}`,
+    );
+    await expect(page.getByRole("button", { name: /^db/ })).toBeVisible();
     await expect(crumb(`${mount}/${f}`)).toBeVisible();
     await expect(crumb(`${mount}/${f}/dev`)).toBeVisible();
     await expect(crumb(`${mount}/${f}/dev/payments`)).toBeVisible();
@@ -128,7 +137,7 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await page.goto(`/ui2/secrets/${mount}?secret=/`);
     await expect(page.locator(`a[href="/ui2/secrets/${mount}/${f}"]`)).toBeVisible();
     await expect(current).toHaveCount(0);
-    await expect(page.getByText("Loading…")).toHaveCount(0);
+    await expect(page.getByRole("columnheader", { name: "Value", exact: true })).toBeVisible();
 
     // A failed save names the mount, never a managed-mode label for it.
     await page.route("**/api/labels?*", (route) =>
@@ -152,15 +161,17 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await expect(noValue).not.toContainText("environment");
     await page.getByRole("button", { name: "Discard" }).click();
     await page.unroute("**/api/labels?*");
-  } finally {
-    await bao("DELETE", `secret/metadata/${f}/prod/payments/db`);
-  }
 
-  await page.goto("/ui2/secrets");
-  await page.getByRole("button", { name: `Disable ${mount}/` }).click();
-  await page.locator("#confirm-input").fill(mount);
-  await page.getByRole("button", { name: "Disable engine" }).click();
-  await expect(page.locator(`a[href="/ui2/secrets/${mount}"]`)).toHaveCount(0);
+    await page.goto("/ui2/secrets");
+    await page.getByRole("button", { name: `Disable ${mount}/` }).click();
+    await page.locator("#confirm-input").fill(mount);
+    await page.getByRole("button", { name: "Disable engine" }).click();
+    await expect(page.locator(`a[href="/ui2/secrets/${mount}"]`)).toHaveCount(0);
+  } finally {
+    // Idempotent: a mount already disabled above, or a secret never written, is fine.
+    await bao(page, "DELETE", `secret/metadata/${f}/prod/payments/db`);
+    await bao(page, "DELETE", `sys/mounts/${mount}`);
+  }
 
   await page.goto("/ui2/access");
   await expect(page.getByRole("link", { name: "Policies" })).toBeVisible();
@@ -171,9 +182,14 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await page.goto(`/ui2/${path}`);
     await expect(page.getByText("Not available in raw mode"), path).toBeVisible();
   }
+  // Even with a managed label on `secret/`, Guides names the engine by its path.
+  await page.route("**/api/labels?*", (route) =>
+    route.fulfill({ json: { labels: [{ scope: "environment", ref: "secret/", label: "Production" }] } }),
+  );
   await page.goto("/ui2/guides");
   await expect(page.getByRole("heading", { name: "Integration guides" })).toBeVisible();
-  await expect(page.getByLabel("KV engine")).toBeVisible();
+  await expect(page.getByLabel("KV engine").locator('option[value="secret"]')).toHaveText("secret");
+  await page.unroute("**/api/labels?*");
   await expect(page.getByText("Environment", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "AppRole", exact: true }).click();
   await expect(page.getByText("1. Create the app identity")).toBeVisible();
@@ -197,13 +213,6 @@ test("raw mode: Enable KV engine checks the typed path", async ({ page }) => {
   const id = Date.now();
   const user = `rawop${id}`;
   const password = `pw-${id}`;
-  // As the signed-in user, through the BFF (the session cookie only goes with browser requests).
-  const bao = (method: string, path: string, body?: unknown) =>
-    page.evaluate(
-      async ([m, p, b]) =>
-        (await fetch(`/ui2/api/bao/${p}`, { method: m, headers: { "Content-Type": "application/json" }, body: b ?? undefined })).status,
-      [method, path, body === undefined ? null : JSON.stringify(body)] as const,
-    );
   const signInRoot = async () => {
     await page.context().clearCookies();
     await page.goto("/ui2/login");
@@ -215,11 +224,11 @@ test("raw mode: Enable KV engine checks the typed path", async ({ page }) => {
     r.method() === "POST" && new URL(r.url()).pathname === "/ui2/api/bao/sys/capabilities-self";
 
   await signInRoot();
-  const userpass = await bao("POST", "sys/auth/userpass", { type: "userpass" });
+  const userpass = await bao(page, "POST", "sys/auth/userpass", { type: "userpass" });
   expect([204, 400]).toContain(userpass); // 400: already enabled
   try {
     expect(
-      await bao("POST", `sys/policies/acl/${user}`, {
+      await bao(page, "POST", `sys/policies/acl/${user}`, {
         policy:
           `path "sys/mounts" { capabilities = ["read"] }\n` +
           `path "sys/internal/ui/mounts" { capabilities = ["read"] }\n` +
@@ -227,7 +236,7 @@ test("raw mode: Enable KV engine checks the typed path", async ({ page }) => {
           `path "sys/mounts/team${id}/*" { capabilities = ["update"] }\n`,
       }),
     ).toBe(204);
-    expect(await bao("POST", `auth/userpass/users/${user}`, { password, token_policies: user })).toBe(204);
+    expect(await bao(page, "POST", `auth/userpass/users/${user}`, { password, token_policies: user })).toBe(204);
 
     await page.context().clearCookies();
     await page.goto("/ui2/login");
@@ -275,6 +284,6 @@ test("raw mode: Enable KV engine checks the typed path", async ({ page }) => {
     // soft: one failed delete does not skip the rest
     const cleanup = [`auth/userpass/users/${user}`, `sys/policies/acl/${user}`];
     if (userpass === 204) cleanup.push("sys/auth/userpass");
-    for (const path of cleanup) expect.soft(await bao("DELETE", path), path).toBe(204);
+    for (const path of cleanup) expect.soft(await bao(page, "DELETE", path), path).toBe(204);
   }
 });
