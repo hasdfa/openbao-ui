@@ -86,6 +86,17 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await expect(current).toHaveText("db");
     // The list and New secret follow it there, not the folder the dialog was opened in.
     await expect(page).toHaveURL(new RegExp(`/ui2/secrets/${mount}/${f}/nested\\?secret=`));
+    // Back at the root while that listing is still fresh, a second nested create must show up there.
+    await crumb(mount).click();
+    await expect(page).toHaveURL(`/ui2/secrets/${mount}`);
+    await expect(current).toHaveCount(0);
+    await newSecret.click();
+    await dialog.getByPlaceholder("key").first().fill("user");
+    await dialog.getByPlaceholder("value").first().fill("app");
+    await page.fill("#secret-name", `${f}/nested/db2`);
+    await dialog.getByRole("button", { name: "Create secret" }).click();
+    await expect(current).toHaveText("db2");
+    await expect(page.getByRole("button", { name: /^db2/ })).toBeVisible();
 
     // Ten folders whose crumbs wrap to many rows on a phone.
     const deep = `${f}/${["deploy", "billing-service", "production", "eu-west-1", "cluster-blue", "payments", "platform", "release-2026", "component-api"].join("/")}/db`;
@@ -188,6 +199,9 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await page.goto(`/ui2/secrets/${mount}?secret=${deep}`);
     await expect(current).toHaveText("db");
     await expect(page.getByText("version 1", { exact: true })).toBeInViewport();
+    // Held sideways the header is capped by height too, so a value still fits.
+    await page.setViewportSize({ width: 568, height: 320 });
+    await expect(page.getByRole("button", { name: "Show user", exact: true })).toBeInViewport();
     await page.setViewportSize({ width: 1366, height: 900 });
 
     // A failed save names the mount, never a managed-mode label for it.

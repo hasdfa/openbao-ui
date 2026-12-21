@@ -84,14 +84,15 @@ export function KvBrowser({
   const { raw } = useTransport();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const open = raw ? plainPath(searchParams.get("secret")) : null;
+  // Only on a confirmed mount: a failed lookup splits the URL at the wrong place,
+  // so a raw `?secret=` there could list and write in a sibling engine.
+  const known = !!useMounts().data?.[`${mount}/`];
+  const open = raw && known ? plainPath(searchParams.get("secret")) : null;
   // Raw mode lists the open secret's own folder, so the breadcrumb, the list and
   // New secret always name the same place (a shared link, a nested create).
   const folderSegs = open ? open.split("/").slice(0, -1) : segments;
-  // Only on a confirmed mount: a failed lookup splits the URL at the wrong place.
-  const known = !!useMounts().data?.[`${mount}/`];
   const moveTo =
-    known && open && folderSegs.join("/") !== segments.join("/")
+    open && folderSegs.join("/") !== segments.join("/")
       ? `${secretsHref(mount, ...folderSegs)}?${new URLSearchParams({ secret: open })}`
       : null;
   // Only the address bar follows; the right folder is already listed. Runs once per
@@ -511,7 +512,8 @@ function ScopedKvBrowser({
             // An empty folder's own 404 is cached apart from `list`, its parent's listing.
             probe.refetch();
             // A nested name lands in another folder, which raw mode lists next.
-            qc.invalidateQueries({ queryKey: ["kv-list", namespace, mount, p.split("/").slice(0, -1).join("/")] });
+            const parent = p.split("/").slice(0, -1).join("/");
+            if (raw && parent !== folder) qc.invalidateQueries({ queryKey: ["kv-list", namespace, mount, parent] });
             // Opening the new secret swaps the table for the list beside it,
             // which drops staged edits: ask first, and stay if the answer is no.
             guard(() => setSelected(p));

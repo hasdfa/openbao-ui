@@ -94,7 +94,7 @@ export function KvScopeBar({
         className={cn(
           "flex min-w-0 items-center font-mono text-muted-foreground",
           // A deep path scrolls on its own, so the detail below keeps its room.
-          raw ? "max-h-33 flex-wrap overflow-y-auto text-sm" : "truncate text-xs",
+          raw ? "max-h-[min(8.25rem,25dvh)] flex-wrap overflow-y-auto text-sm" : "truncate text-xs",
         )}
       >
         {pathSegs.map((seg, i) => (
