@@ -10,7 +10,7 @@
 # Keep the local default in sync with .openbao-version and .openbao-image.
 # OPENBAO_VERSION selects another tag; OPENBAO_IMAGE can override the full ref.
 ARG OPENBAO_VERSION
-ARG OPENBAO_IMAGE=quay.io/openbao/openbao:${OPENBAO_VERSION:-2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9}
+ARG OPENBAO_IMAGE=quay.io/openbao/openbao:${OPENBAO_VERSION:-2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908}
 # The last OpenBao that can read `file` storage. Only the entrypoint's one-time
 # migration of volumes from older images runs it; drop once those are migrated.
 ARG LEGACY_OPENBAO_VERSION
