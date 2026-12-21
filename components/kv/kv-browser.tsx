@@ -64,8 +64,14 @@ function listingOf(there: CrossEnv[string] | undefined): ValueColumn["listing"] 
   return secrets > KV_FOLDER_VALUES_LIMIT ? "too-many" : "ok";
 }
 
-/** A raw-mode `?secret=` without empty segments: `/a//b/` is `a/b`, `/` is none. */
-const plainPath = (p: string | null) => p?.split("/").filter(Boolean).join("/") || null;
+/**
+ * A raw-mode `?secret=` without empty segments: `/a//b/` is `a/b`, `/` is none.
+ * One with a `.` or `..` segment is none too: fetch would resolve it to another path.
+ */
+const plainPath = (p: string | null) => {
+  const segs = p?.split("/").filter(Boolean) ?? [];
+  return segs.length && !segs.some((s) => s === "." || s === "..") ? segs.join("/") : null;
+};
 
 export function KvBrowser({
   mount,
@@ -81,23 +87,22 @@ export function KvBrowser({
   const open = raw ? plainPath(searchParams.get("secret")) : null;
   // Raw mode lists the open secret's own folder, so the breadcrumb, the list and
   // New secret always name the same place (a shared link, a nested create).
-  const parent = open?.split("/").slice(0, -1);
+  const folderSegs = open ? open.split("/").slice(0, -1) : segments;
   const moveTo =
-    open && parent && parent.join("/") !== segments.join("/") &&
-    // A URL drops `.` and `..` segments, so moving there would never settle.
-    !parent.some((s) => s === "." || s === "..")
-      ? `${secretsHref(mount, ...parent)}?${new URLSearchParams({ secret: open })}`
+    open && folderSegs.join("/") !== segments.join("/")
+      ? `${secretsHref(mount, ...folderSegs)}?${new URLSearchParams({ secret: open })}`
       : null;
+  // Only the address bar follows; the right folder is already listed. Runs once per
+  // target, so a path Next omits from params (`__PAGE__`) cannot loop.
   React.useEffect(() => {
     if (moveTo) router.replace(moveTo);
   }, [moveTo, router]);
-  if (moveTo) return null;
   return (
     <ScopedKvBrowser
-      key={`${namespace}:${mount}:${segments.join("/")}`}
+      key={`${namespace}:${mount}:${folderSegs.join("/")}`}
       namespace={namespace}
       mount={mount}
-      segments={segments}
+      segments={folderSegs}
     />
   );
 }
@@ -120,8 +125,12 @@ function ScopedKvBrowser({
   // deep links to a secret "just work" instead of showing an error.
   const probe = useKvList(mount, fullPath);
   const searchParams = useSearchParams();
+  const param = searchParams.get("secret");
+  // Raw mode: without stray slashes, so `?secret=/` means no secret.
+  const open = raw ? plainPath(param) : param;
   // `?folder` (e.g. "Add" for a project) means the folder even when a secret has its name.
-  const asFolder = searchParams.has("folder");
+  // So does a raw `?secret=`: the path is its parent folder, whatever else exists there.
+  const asFolder = searchParams.has("folder") || (raw && open !== null);
   const looksLikeLeaf =
     !asFolder &&
     segments.length > 0 &&
@@ -146,9 +155,7 @@ function ScopedKvBrowser({
   // closes it. History API, not a route change: the folder listing must not
   // reload on every click. A path-style deep link to a leaf still auto-selects.
   const [autoLeaf, setAutoLeaf] = React.useState<string | null>(null);
-  const param = searchParams.get("secret");
-  // Raw mode: without stray slashes, so `?secret=/` means no secret.
-  const selected = (raw ? plainPath(param) : param) ?? autoLeaf;
+  const selected = open ?? autoLeaf;
   const setSelected = React.useCallback((p: string | null) => {
     setAutoLeaf(null);
     const url = new URL(window.location.href);

@@ -86,7 +86,7 @@ export function KvScopeBar({
   // Without this the mount root has no affordance at all.
   // Raw mode: the path is the whole header, so it wraps and keeps 44px phone targets.
   const crumb = raw
-    ? "flex min-h-11 items-center break-all sm:min-h-0 sm:py-0.5"
+    ? "flex min-h-11 min-w-11 items-center justify-center break-all md:min-h-0 md:min-w-0 md:py-0.5"
     : "truncate py-0.5";
   const breadcrumb = (
     <span className="flex min-w-0 items-center gap-0.5">
@@ -119,7 +119,7 @@ export function KvScopeBar({
       </span>
       <CopyButton
         value={fullPath}
-        className={cn("shrink-0 [&_svg]:size-3.5", raw ? "size-11 sm:size-6" : "size-6")}
+        className={cn("shrink-0 [&_svg]:size-3.5", raw ? "size-11 md:size-6" : "size-6")}
       />
     </span>
   );
