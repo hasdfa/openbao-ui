@@ -53,6 +53,7 @@ import { toast } from "@/lib/toast";
 import { useUnsaved } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 import { secretsHref } from "@/lib/secrets-href";
+import { useTransport } from "@/lib/transport-context";
 
 export type Sort = "name" | "updated";
 
@@ -178,6 +179,7 @@ export function KvTable({
   sort: Sort;
   onSortChange: (s: Sort) => void;
 }) {
+  const { raw } = useTransport();
   const [checked, setChecked] = React.useState<Set<string>>(new Set());
   const filterRef = React.useRef<HTMLInputElement>(null);
   const bodyRef = React.useRef<HTMLDivElement>(null);
@@ -287,6 +289,7 @@ export function KvTable({
       ...sent,
       values: byMount,
       isV2: (m) => cols.find((c) => c.env.mount === m)?.env.v2 ?? false,
+      raw,
     });
     if (plan.errors.length) return setSaveErrors(plan.errors);
     const failed = await saveFields.mutateAsync(plan.writes);
@@ -1174,6 +1177,7 @@ function EmptyPath({
   /** Omitted when the token can't create secrets here. */
   onNewSecret?: () => void;
 }) {
+  const { raw } = useTransport();
   const elsewhere = otherEnvs
     .map((env) => ({ env, count: across[env.mount]?.keys.size ?? 0 }))
     .filter((e) => e.count > 0);
@@ -1184,7 +1188,7 @@ function EmptyPath({
         <FileKey className="size-5" />
       </div>
       <p className="text-sm font-medium">
-        {folder ? "Nothing at this path yet" : "This environment is empty"}
+        {folder ? "Nothing at this path yet" : raw ? "This engine is empty" : "This environment is empty"}
       </p>
       <p className="mt-1 max-w-sm text-sm text-muted-foreground">
         Secrets are created at a path — {" "}

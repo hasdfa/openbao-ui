@@ -351,6 +351,8 @@ over OpenBao.
 | --- | --- | --- |
 | Default in | the single image, `pnpm dev` | the UI-only image |
 | Secrets page | projects across KV environments | every engine by its mount path |
+| KV browser | project and environment switchers, other environments side by side | the path: mount / folder / … / secret |
+| Structure and Compare (across environments) | yes | off |
 | Projects, Grant access, role templates | yes | off |
 | Project credentials (AppRoles the UI names and tracks) | yes | off |
 | Google sign-in wizard, getting-started checklist | yes | off |
@@ -359,9 +361,10 @@ over OpenBao.
 Raw mode is not read-only. It removes the features that create policies,
 groups, AppRoles or auth mounts under names the UI chooses, and the Secrets
 page no longer reads KV mounts as environments and folders as projects. Their
-API routes answer 404 and their pages say they are unavailable. The KV browser,
-Structure and Compare still say "environment" and "project". They show the
-real paths and write only the secrets you edit there.
+API routes answer 404 and their pages say they are unavailable. The KV browser
+shows each secret at its OpenBao path, mount / folder / … / secret, and reads
+nothing from other mounts. Structure and Compare, which read every KV mount as
+an environment, are off.
 
 **Upgrading a UI-only deployment:** earlier versions of this image behaved as
 `managed`. If you use projects, Team roles or project credentials there, set
