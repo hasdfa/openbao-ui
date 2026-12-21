@@ -106,7 +106,7 @@ export function KvBrowser({
       namespace={namespace}
       mount={mount}
       segments={folderSegs}
-      rawOpen={open}
+      rawOpen={raw && known ? open : undefined}
     />
   );
 }
@@ -120,8 +120,9 @@ function ScopedKvBrowser({
   namespace: string;
   mount: string;
   segments: string[];
-  /** Raw mode: the normalized `?secret=`; always null in managed mode. */
-  rawOpen: string | null;
+  /** Raw mode on a confirmed mount: the normalized `?secret=`. Undefined otherwise,
+   *  where `?secret=` works as in managed mode (a mount missing from the list too). */
+  rawOpen?: string | null;
 }) {
   const fullPath = segments.join("/");
   const { raw } = useTransport();
@@ -133,10 +134,11 @@ function ScopedKvBrowser({
   // deep links to a secret "just work" instead of showing an error.
   const probe = useKvList(mount, fullPath);
   const searchParams = useSearchParams();
-  const open = raw ? rawOpen : searchParams.get("secret");
+  const plain = rawOpen !== undefined;
+  const open = plain ? rawOpen : searchParams.get("secret");
   // `?folder` (e.g. "Add" for a project) means the folder even when a secret has its name.
   // So does a raw `?secret=`: the path is its parent folder, whatever else exists there.
-  const asFolder = searchParams.has("folder") || rawOpen !== null;
+  const asFolder = searchParams.has("folder") || (plain && rawOpen !== null);
   const looksLikeLeaf =
     !asFolder &&
     segments.length > 0 &&
@@ -378,7 +380,7 @@ function ScopedKvBrowser({
           projects={projects}
           presence={presence}
           queryFor={queryFor}
-          secret={raw ? selected ?? undefined : undefined}
+          secret={plain ? selected ?? undefined : undefined}
           actions={
             canCreate ? (
               <Button size="sm" onClick={() => setCreating(true)}>
@@ -508,12 +510,16 @@ function ScopedKvBrowser({
           onClose={() => setCreating(false)}
           onCreated={(p) => {
             setCreating(false);
-            list.refetch();
-            // An empty folder's own 404 is cached apart from `list`, its parent's listing.
-            probe.refetch();
-            // A nested name lands in another folder, which raw mode lists next.
-            const parent = p.split("/").slice(0, -1).join("/");
-            if (raw && parent !== folder) qc.invalidateQueries({ queryKey: ["kv-list", namespace, mount, parent] });
+            if (plain && p.split("/").slice(0, -1).join("/") !== folder) {
+              // A nested name lands in another folder, which raw mode lists next, and may
+              // add folders above it. Cancel first: an in-flight LIST would land stale.
+              const listings = { queryKey: ["kv-list", namespace, mount] };
+              void qc.cancelQueries(listings).then(() => qc.invalidateQueries(listings));
+            } else {
+              list.refetch();
+              // An empty folder's own 404 is cached apart from `list`, its parent's listing.
+              probe.refetch();
+            }
             // Opening the new secret swaps the table for the list beside it,
             // which drops staged edits: ask first, and stay if the answer is no.
             guard(() => setSelected(p));

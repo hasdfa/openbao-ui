@@ -93,7 +93,8 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await newSecret.click();
     await dialog.getByPlaceholder("key").first().fill("user");
     await dialog.getByPlaceholder("value").first().fill("app");
-    await page.fill("#secret-name", `${f}/nested/db2`);
+    // A leading slash is the same path.
+    await page.fill("#secret-name", `/${f}/nested/db2`);
     await dialog.getByRole("button", { name: "Create secret" }).click();
     await expect(current).toHaveText("db2");
     await expect(page.getByRole("button", { name: /^db2/ })).toBeVisible();
