@@ -1,6 +1,6 @@
 "use client";
 
-import { GitCompare, Network, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
@@ -9,7 +9,7 @@ import { NewEnvironmentDialog } from "@/components/new-environment-dialog";
 import { PageHeader } from "@/components/page-header";
 import { SUPPORTED, destinationFor, engineMeta, engineType, isKv } from "@/components/secrets/engines";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { allows, usePathCaps } from "@/lib/acl";
 import { useDisableSecretEngine, useMounts } from "@/lib/kv";
@@ -51,12 +51,6 @@ export function RawEngines() {
         className="mb-8"
         actions={
           <>
-            <Link href="/secrets/structure" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-              <Network /> Structure
-            </Link>
-            <Link href="/secrets/compare" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-              <GitCompare /> Compare
-            </Link>
             {/* Always offered: no ACL summary tells whether some mount path is allowed
                 (prefix and + rules, child namespaces). OpenBao answers for the path entered. */}
             <Button size="sm" onClick={() => setEnabling(true)}>

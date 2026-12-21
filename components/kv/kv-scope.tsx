@@ -10,6 +10,7 @@ import { ColorDot } from "@/components/label-editor";
 import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 import { secretsHref } from "@/lib/secrets-href";
+import { useTransport } from "@/lib/transport-context";
 import { useUnsavedGuard } from "@/lib/unsaved";
 
 export type EnvOption = {
@@ -46,6 +47,7 @@ const sep = (
  * first line, the literal OpenBao path underneath. You hold one project in your
  * head and hop between its environments, so the project leads — the same key in
  * staging is one click away, not a trip back through the index.
+ * Raw mode shows only the path: mount / folder / … / secret.
  */
 export function KvScopeBar({
   mount,
@@ -54,6 +56,7 @@ export function KvScopeBar({
   projects,
   presence,
   queryFor = () => "",
+  secret,
   actions,
 }: {
   mount: string;
@@ -63,6 +66,8 @@ export function KvScopeBar({
   presence: Record<string, EnvPresence>;
   /** Query string that keeps the side-by-side environments when moving to `mount`. */
   queryFor?: (mount: string) => string;
+  /** Raw mode: the open secret's mount-relative path; the breadcrumb and copy follow it. */
+  secret?: string;
   actions?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -71,10 +76,62 @@ export function KvScopeBar({
   const current = envs.find((e) => e.mount === mount);
   const projectSeg = segments[0];
   const projectOpt = projects.find((p) => p.project === projectSeg);
-  const pathSegs = [mount, ...segments];
+  const { raw } = useTransport();
+  const pathSegs = raw && secret ? [mount, ...secret.split("/")] : [mount, ...segments];
   const fullPath = pathSegs.join("/");
 
   const hrefFor = (m: string) => secretsHref(m, ...segments) + queryFor(m);
+
+  // Also the way back up: the chips above switch scope, these walk it.
+  // Without this the mount root has no affordance at all.
+  const breadcrumb = (
+    <span className="flex min-w-0 items-center gap-0.5">
+      <span
+        className={cn(
+          "flex min-w-0 items-center truncate font-mono",
+          raw ? "text-sm text-muted-foreground" : "text-xs text-muted-foreground",
+        )}
+      >
+        {pathSegs.map((seg, i) => (
+          <React.Fragment key={i}>
+            {i > 0 ? <span aria-hidden>/</span> : null}
+            {raw && secret && i === pathSegs.length - 1 ? (
+              <span aria-current="page" className="truncate py-0.5 text-foreground">
+                {seg}
+              </span>
+            ) : (
+              <Link
+                href={secretsHref(...pathSegs.slice(0, i + 1)) + queryFor(mount)}
+                className="truncate rounded-sm py-0.5 transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+              >
+                {seg}
+              </Link>
+            )}
+          </React.Fragment>
+        ))}
+      </span>
+      <CopyButton
+        value={fullPath}
+        className="size-6 shrink-0 [&_svg]:size-3.5"
+      />
+    </span>
+  );
+
+  const actionsSlot = actions ? (
+    <div className="flex shrink-0 items-center gap-2">{actions}</div>
+  ) : null;
+
+  // The path is the page's only scope line: no project or environment chips.
+  if (raw) {
+    return (
+      <div className="px-4 py-3 md:px-6">
+        <div className="flex items-start justify-between gap-3">
+          {breadcrumb}
+          {actionsSlot}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="px-4 py-3 md:px-6">
@@ -204,35 +261,13 @@ export function KvScopeBar({
           </Menu>
         </div>
 
-        {actions ? (
-          <div className="flex shrink-0 items-center gap-2">{actions}</div>
-        ) : null}
+        {actionsSlot}
       </div>
 
       {/* One quiet reference line: the literal path OpenBao will enforce, and
           that same path in every environment. */}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        {/* Also the way back up: the chips above switch scope, these walk it.
-            Without this the mount root has no affordance at all. */}
-        <span className="flex min-w-0 items-center gap-0.5">
-          <span className="flex min-w-0 items-center truncate font-mono text-xs text-muted-foreground">
-            {pathSegs.map((seg, i) => (
-              <React.Fragment key={i}>
-                {i > 0 ? <span aria-hidden>/</span> : null}
-                <Link
-                  href={secretsHref(...pathSegs.slice(0, i + 1)) + queryFor(mount)}
-                  className="truncate rounded-sm py-0.5 transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                >
-                  {seg}
-                </Link>
-              </React.Fragment>
-            ))}
-          </span>
-          <CopyButton
-            value={fullPath}
-            className="size-6 shrink-0 [&_svg]:size-3.5"
-          />
-        </span>
+        {breadcrumb}
         {envs.length > 1 ? (
           <>
             <span aria-hidden className="hidden h-3.5 w-px bg-border sm:block" />

@@ -26,7 +26,7 @@ export default function GuidesPage() {
   const { raw } = useTransport();
   const [issuing, setIssuing] = React.useState(false);
 
-  // "Environments" are the KV engines you can read secrets from.
+  // "Environments" are the KV engines you can read secrets from; raw mode names each by its path.
   const envs = Object.entries(mounts ?? {})
     .filter(([, v]) => v.type === "kv" || v.type === "generic")
     .map(([p]) => p.replace(/\/$/, ""));
@@ -53,7 +53,7 @@ export default function GuidesPage() {
             <BookOpen className="size-6" /> Integration guides
           </span>
         }
-        description="Copy-paste snippets to read this secret from your own app — wired to your environment, path, and auth method."
+        description={`Copy-paste snippets to read this secret from your own app — wired to your ${raw ? "KV engine" : "environment"}, path, and auth method.`}
         className="mb-6"
       />
 
@@ -64,7 +64,7 @@ export default function GuidesPage() {
       ) : envs.length === 0 ? (
         <EmptyState
           icon={BookOpen}
-          title="No environments yet"
+          title={raw ? "No KV engines yet" : "No environments yet"}
           description="Enable a KV secrets engine to get connection guides for it."
         />
       ) : (
@@ -72,7 +72,7 @@ export default function GuidesPage() {
           <div className="mb-6 flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-sm">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <FieldLabel htmlFor="guide-env">Environment</FieldLabel>
+                <FieldLabel htmlFor="guide-env">{raw ? "KV engine" : "Environment"}</FieldLabel>
                 <select
                   id="guide-env"
                   value={selected}
@@ -81,7 +81,7 @@ export default function GuidesPage() {
                 >
                   {envs.map((m) => (
                     <option key={m} value={m}>
-                      {envName(m)} ({m})
+                      {raw ? m : `${envName(m)} (${m})`}
                     </option>
                   ))}
                 </select>

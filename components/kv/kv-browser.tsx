@@ -45,6 +45,7 @@ import { labelKey, useLabels } from "@/lib/labels";
 import { useNamespace } from "@/lib/namespace";
 import { cn } from "@/lib/utils";
 import { allows, usePathCaps } from "@/lib/acl";
+import { useTransport } from "@/lib/transport-context";
 import { useUnsavedGuard } from "@/lib/unsaved";
 
 const join = (...parts: string[]) =>
@@ -90,6 +91,7 @@ function ScopedKvBrowser({
   segments: string[];
 }) {
   const fullPath = segments.join("/");
+  const { raw } = useTransport();
 
   // The URL path is normally a folder. But a deep link (or pasted URL) can point
   // straight at a secret (leaf), where listing it as a folder 404s. Detect that
@@ -123,7 +125,9 @@ function ScopedKvBrowser({
   // closes it. History API, not a route change: the folder listing must not
   // reload on every click. A path-style deep link to a leaf still auto-selects.
   const [autoLeaf, setAutoLeaf] = React.useState<string | null>(null);
-  const selected = searchParams.get("secret") ?? autoLeaf;
+  const param = searchParams.get("secret");
+  // Raw mode: trimmed like useKvSecret trims it, so `?secret=/` means no secret.
+  const selected = (raw ? param?.replace(/^\/+|\/+$/g, "") || null : param) ?? autoLeaf;
   const setSelected = React.useCallback((p: string | null) => {
     setAutoLeaf(null);
     const url = new URL(window.location.href);
@@ -159,9 +163,10 @@ function ScopedKvBrowser({
   const mounts = useMounts();
   const { data: labels } = useLabels();
 
+  // Raw mode reads no other mount as an environment: no strip, side-by-side or compare.
   const envs = React.useMemo<EnvOption[]>(
     () =>
-      Object.entries(mounts.data ?? {})
+      raw ? [] : Object.entries(mounts.data ?? {})
         .filter(([, v]) => v.type === "kv" || v.type === "generic")
         .map(([p, v]) => {
           const m = p.replace(/\/$/, "");
@@ -175,7 +180,7 @@ function ScopedKvBrowser({
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [mounts.data, labels],
+    [raw, mounts.data, labels],
   );
   const otherEnvs = React.useMemo(
     () => envs.filter((e) => e.mount !== mount),
@@ -190,10 +195,11 @@ function ScopedKvBrowser({
   // query. Deliberately scoped to this environment rather than useProjects():
   // listing every mount to surface projects absent from here would cost one
   // LIST per environment for a switcher most people use within one env.
-  const rootList = useKvList(mount, "");
+  // Raw mode has no projects; the folder's own query key adds no request.
+  const rootList = useKvList(mount, raw ? listSegs.join("/") : "");
   const projects = React.useMemo<ProjectOption[]>(
     () =>
-      (rootList.data ?? [])
+      raw ? [] : (rootList.data ?? [])
         .filter((k) => k.endsWith("/"))
         .map((k) => {
           const project = k.replace(/\/$/, "");
@@ -206,7 +212,7 @@ function ScopedKvBrowser({
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [rootList.data, labels],
+    [raw, rootList.data, labels],
   );
 
   const keys = React.useMemo(() => (missing ? [] : list.data ?? []), [missing, list.data]);
@@ -338,6 +344,7 @@ function ScopedKvBrowser({
           projects={projects}
           presence={presence}
           queryFor={queryFor}
+          secret={raw ? selected ?? undefined : undefined}
           actions={
             canCreate ? (
               <Button size="sm" onClick={() => setCreating(true)}>

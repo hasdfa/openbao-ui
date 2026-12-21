@@ -196,6 +196,17 @@ describe("planWrites", () => {
     expect(writes.every((w) => !("x" in w.data))).toBe(true);
   });
 
+  it("says a raw-mode new key has no value, without environments", () => {
+    const { errors } = planWrites({
+      drafts: [],
+      newKeys: [{ id: "b", path: "app/config", name: "EMPTY", values: {} }],
+      values,
+      isV2,
+      raw: true,
+    });
+    expect(errors.map((e) => e.message)).toEqual(["EMPTY has no value yet."]);
+  });
+
   it("refuses a secret the token cannot write, and sends no cas on KV v1", () => {
     const readOnly = planWrites({
       drafts: [{ mount: "dev", path: "app/config", key: "PORT", value: "1", base: 3 }],
