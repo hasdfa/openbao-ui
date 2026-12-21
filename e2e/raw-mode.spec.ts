@@ -14,6 +14,7 @@ const bao = (page: Page, method: string, path: string, body?: unknown) =>
 test.skip(process.env.E2E_INVASIVE_MODE !== "raw", "Requires a UI running with OPENBAO_UI_INVASIVE_MODE=raw");
 
 test("raw mode shows engines as they are and drops the managed features", async ({ page }) => {
+  test.setTimeout(90_000); // ~20 pages, each compiled on first visit against a cold `next dev`
   const apis = ["access-roles", "role-templates", "project-credentials", "onboarding"];
   const managedCalls: string[] = [];
   page.on("request", (r) => {
@@ -49,10 +50,10 @@ test("raw mode shows engines as they are and drops the managed features", async 
   page.on("request", (r) => {
     if (r.method() === "PUT" && new URL(r.url()).pathname === "/ui2/api/labels") labelWrites.push(r.url());
   });
-  await page.getByRole("button", { name: "Enable engine" }).click();
-  await expect(page.getByText("KV engine enabled")).toBeVisible();
   const f = `plain-${Date.now()}`;
   try {
+    await page.getByRole("button", { name: "Enable engine" }).click();
+    await expect(page.getByText("KV engine enabled")).toBeVisible();
     expect(labelWrites).toEqual([]);
     // The browser must list the nested mount itself, not treat `team` as the mount.
     const listed = page.waitForRequest((r) => new URL(r.url()).pathname === `/ui2/api/bao/${mount}/metadata/`);
@@ -82,7 +83,14 @@ test("raw mode shows engines as they are and drops the managed features", async 
     // The list and New secret follow it there, not the folder the dialog was opened in.
     await expect(page).toHaveURL(new RegExp(`/ui2/secrets/${mount}/${f}/nested\\?secret=`));
 
-    for (const path of [`${mount}/data/${f}/prod/payments/db`, `${mount}/data/${f}/dev/payments/db`, `secret/data/${f}/prod/payments/db`]) {
+    for (const path of [
+      `${mount}/data/${f}/prod/payments/db`,
+      `${mount}/data/${f}/dev/payments/db`,
+      `${mount}/data/${f}/same`,
+      `secret/data/${f}/prod/payments/db`,
+      // Next leaves a catch-all of exactly `__PAGE__` out of the route params.
+      `secret/data/__PAGE__/${f}`,
+    ]) {
       expect(await bao(page, "POST", path, { data: { user: "app" } }), path).toBe(200);
     }
 
@@ -116,11 +124,9 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await expect(page.getByText("version 1", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Compare" })).toHaveCount(0);
     expect(await copied()).toBe(`${mount}/${f}/prod/payments/db`);
-    await page.waitForLoadState("networkidle");
-    page.off("request", record);
-    expect(strayReads).toEqual([]);
 
-    // A shared link with stray slashes opens the secret in its own folder, by its real path.
+    // A shared link with stray slashes opens the secret in its own folder, by its real path,
+    // and never lists the mount root on the way there.
     await page.goto(`/ui2/secrets/${mount}?secret=/${f}/dev//payments/db/`);
     await expect(page).toHaveURL(
       `/ui2/secrets/${mount}/${f}/dev/payments?${new URLSearchParams({ secret: `${f}/dev/payments/db` })}`,
@@ -132,6 +138,34 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await expect(current).toHaveText("db");
     await expect(header.locator('a[href$="/payments/db"]')).toHaveCount(0);
     expect(await copied()).toBe(`${mount}/${f}/dev/payments/db`);
+    await page.waitForLoadState("networkidle");
+    page.off("request", record);
+    expect(strayReads).toEqual([]);
+
+    // A missing secret below a secret of the same name: that name is still the folder.
+    await page.goto(`/ui2/secrets/${mount}?secret=${f}/same/db`);
+    await expect(page).toHaveURL(new RegExp(`/ui2/secrets/${mount}/${f}/same\\?secret=`));
+    await expect(crumb(`${mount}/${f}/same`)).toBeVisible();
+    await expect(current).toHaveText("db");
+    // Shown only once the folder's LIST has settled (OpenBao answers 404 after a retry).
+    await expect(page.getByText("Nothing at this path yet")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^same/ })).toHaveCount(0);
+    await newSecret.click();
+    await expect(page.getByRole("dialog").getByText(`In folder /${f}/same`, { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // `.` and `..` would make fetch read another path, so such a link selects nothing.
+    await page.goto(`/ui2/secrets/${mount}?secret=${f}/./dev/payments/db`);
+    await expect(page.locator(`a[href="/ui2/secrets/${mount}/${f}"]`)).toBeVisible();
+    await expect(current).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/ui2/secrets/${mount}\\?secret=`));
+
+    // A folder Next leaves out of the route params still opens, and does not blank the page.
+    await page.goto(`/ui2/secrets/secret?secret=__PAGE__/${f}`);
+    await expect(page).toHaveURL(new RegExp(`/ui2/secrets/secret/__PAGE__\\?secret=`));
+    await expect(current).toHaveText(f);
+    await expect(page.getByText("version 1", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: new RegExp(`^${f}`) })).toBeVisible();
 
     // `?secret=/` is no secret: the folder stays open.
     await page.goto(`/ui2/secrets/${mount}?secret=/`);
@@ -169,8 +203,10 @@ test("raw mode shows engines as they are and drops the managed features", async 
     await expect(page.locator(`a[href="/ui2/secrets/${mount}"]`)).toHaveCount(0);
   } finally {
     // Idempotent: a mount already disabled above, or a secret never written, is fine.
-    await bao(page, "DELETE", `secret/metadata/${f}/prod/payments/db`);
-    await bao(page, "DELETE", `sys/mounts/${mount}`);
+    // Each runs even when another fails.
+    for (const path of [`secret/metadata/${f}/prod/payments/db`, `secret/metadata/__PAGE__/${f}`, `sys/mounts/${mount}`]) {
+      expect.soft(await bao(page, "DELETE", path).catch(() => -1), path).toBe(204);
+    }
   }
 
   await page.goto("/ui2/access");
