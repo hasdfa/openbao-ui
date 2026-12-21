@@ -93,7 +93,8 @@ export function KvScopeBar({
       <span
         className={cn(
           "flex min-w-0 items-center font-mono text-muted-foreground",
-          raw ? "flex-wrap text-sm" : "truncate text-xs",
+          // A deep path scrolls on its own on phones, so the detail below keeps its room.
+          raw ? "max-h-33 flex-wrap overflow-y-auto text-sm md:max-h-none" : "truncate text-xs",
         )}
       >
         {pathSegs.map((seg, i) => (

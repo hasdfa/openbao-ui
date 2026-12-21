@@ -103,6 +103,7 @@ export function KvBrowser({
       namespace={namespace}
       mount={mount}
       segments={folderSegs}
+      rawOpen={open}
     />
   );
 }
@@ -111,10 +112,13 @@ function ScopedKvBrowser({
   namespace,
   mount,
   segments,
+  rawOpen,
 }: {
   namespace: string;
   mount: string;
   segments: string[];
+  /** Raw mode: the normalized `?secret=`; always null in managed mode. */
+  rawOpen: string | null;
 }) {
   const fullPath = segments.join("/");
   const { raw } = useTransport();
@@ -125,12 +129,10 @@ function ScopedKvBrowser({
   // deep links to a secret "just work" instead of showing an error.
   const probe = useKvList(mount, fullPath);
   const searchParams = useSearchParams();
-  const param = searchParams.get("secret");
-  // Raw mode: without stray slashes, so `?secret=/` means no secret.
-  const open = raw ? plainPath(param) : param;
+  const open = raw ? rawOpen : searchParams.get("secret");
   // `?folder` (e.g. "Add" for a project) means the folder even when a secret has its name.
   // So does a raw `?secret=`: the path is its parent folder, whatever else exists there.
-  const asFolder = searchParams.has("folder") || (raw && open !== null);
+  const asFolder = searchParams.has("folder") || rawOpen !== null;
   const looksLikeLeaf =
     !asFolder &&
     segments.length > 0 &&
@@ -582,6 +584,7 @@ function CreateSecretDialog({
   onCreated: (path: string) => void;
 }) {
   const { namespace } = useNamespace();
+  const { raw } = useTransport();
   const v2 = useKvIsV2(mount);
   const [name, setName] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -629,6 +632,11 @@ function CreateSecretDialog({
           setError(null);
           if (!name.trim()) {
             setError("Name is required");
+            return;
+          }
+          // The URL would resolve them to another path, so raw mode could not open the secret.
+          if (raw && name.trim().split("/").some((s) => s === "." || s === "..")) {
+            setError("Path segments cannot be . or ..");
             return;
           }
           create.mutate();
