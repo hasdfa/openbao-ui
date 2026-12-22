@@ -6,8 +6,6 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // pg is external by default; mysql2 is not.
   serverExternalPackages: ["mysql2"],
-  // Read from disk at runtime by the Drizzle migrator (lib/schema/migrations.ts).
-  outputFileTracingIncludes: { "/**": ["./drizzle/**/migration.sql"] },
   basePath: BASE_PATH,
   // OpenBao's stock UI canonicalizes to a trailing slash (`/ui` -> 307 -> `/ui/`).
   // Next's default trailing-slash redirect does the opposite (`/ui/` -> 308 ->

@@ -4,15 +4,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // UI_STORE_TEST_URLS="postgres://u:p@localhost/db mysql://u:p@localhost/db" pnpm test
 const urls = (process.env.UI_STORE_TEST_URLS ?? "").split(/\s+/).filter(Boolean);
 
-afterEach(() => {
+afterEach(async () => {
+  await (await import("@/lib/db")).__closeDb();
   vi.unstubAllEnvs();
   vi.resetModules();
 });
 
-describe("ui-store with UI_DB_URL", () => {
+describe("UI store with UI_DB_URL", () => {
   it("rejects an unsupported scheme without echoing the URL", async () => {
     vi.stubEnv("UI_DB_URL", "redis://user:secret@host/0");
-    const store = await import("@/lib/ui-store");
+    const store = await import("@/lib/db");
     await expect(store.getConfig("ui")).rejects.toThrow(/unsupported scheme "redis"/);
     await expect(store.getConfig("ui")).rejects.not.toThrow(/secret/);
   });
@@ -20,7 +21,7 @@ describe("ui-store with UI_DB_URL", () => {
   describe.each(urls.length ? urls : [])("%s", (url) => {
     it("round-trips labels and config like the SQLite store", async () => {
       vi.stubEnv("UI_DB_URL", url);
-      const store = await import("@/lib/ui-store");
+      const store = await import("@/lib/db");
       const ns = `test-${Date.now()}`;
 
       await store.upsertLabel({ namespace: ns, scope: "environment", ref: "b/", label: "B", env_group: "prod" });
@@ -45,6 +46,28 @@ describe("ui-store with UI_DB_URL", () => {
       await store.setConfig(key, { branding: { title: "Acme" } });
       await store.setConfig(key, { branding: { title: "Acme 2" }, list: [1, 2] });
       expect(await store.getConfig(key)).toEqual({ branding: { title: "Acme 2" }, list: [1, 2] });
+    });
+
+    it("keeps keys of any length intact", async () => {
+      vi.stubEnv("UI_DB_URL", url);
+      const store = await import("@/lib/db");
+      const ns = `long-${Date.now()}-${"n".repeat(400)}`;
+      const ref = (tail: string) => `${"r".repeat(1000)}${tail}`;
+      await store.upsertLabel({ namespace: ns, scope: "project", ref: ref("a"), label: "A" });
+      await store.upsertLabel({ namespace: ns, scope: "project", ref: ref("b"), label: "B" });
+      expect((await store.listLabels(ns)).map((l) => [l.ref, l.label])).toEqual([[ref("a"), "A"], [ref("b"), "B"]]);
+      await store.setConfig(`k::${ns}`, { big: "x".repeat(100_000) });
+      expect((await store.getConfig<{ big: string }>(`k::${ns}`))?.big).toHaveLength(100_000);
+    });
+
+    it("serializes concurrent config patches instead of losing one", async () => {
+      vi.stubEnv("UI_DB_URL", url);
+      const store = await import("@/lib/db");
+      const key = `patch::${Date.now()}`;
+      await Promise.all(
+        Array.from({ length: 20 }, (_, i) => store.updateConfig<Record<string, number>>(key, (c) => ({ ...c, [`k${i}`]: i }))),
+      );
+      expect(Object.keys((await store.getConfig<Record<string, number>>(key)) ?? {})).toHaveLength(20);
     });
   });
 });

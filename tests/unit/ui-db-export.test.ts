@@ -17,13 +17,13 @@ import { __closeDb, setConfig } from "@/lib/db";
 import { OpenBaoRequestError } from "@/lib/openbao";
 
 let dir: string;
-beforeAll(() => {
+beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "ui-db-export-test-"));
   process.env.UI_DB_PATH = join(dir, "ui.db");
-  setConfig("branding", { name: "kept" });
+  await setConfig("branding", { name: "kept" });
 });
-afterAll(() => {
-  __closeDb();
+afterAll(async () => {
+  await __closeDb();
   rmSync(dir, { recursive: true, force: true });
 });
 beforeEach(() => {
@@ -45,7 +45,7 @@ describe("ui.db export", () => {
     const file = join(dir, "copy.db");
     writeFileSync(file, Buffer.from(await res.arrayBuffer()));
     const copy = new DatabaseSync(file, { readOnly: true });
-    const row = copy.prepare("SELECT json FROM config WHERE key = 'branding'").get() as { json: string };
+    const row = copy.prepare("SELECT json FROM openbao_ui_config WHERE key = 'branding'").get() as { json: string };
     copy.close();
     expect(JSON.parse(row.json)).toEqual({ name: "kept" });
   });

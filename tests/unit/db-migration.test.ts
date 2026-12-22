@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { __closeDb, getConfig, listLabels } from "@/lib/db";
+import { __closeDb, getConfig, listLabels, updateConfig } from "@/lib/db";
+import { migrations } from "@/lib/db-migrations";
 
 /**
  * The v1 store had no version marker: user_version stayed 0 and the scope
@@ -73,21 +74,21 @@ function freshDir(): string {
   return join(dir, "ui.db");
 }
 
-afterEach(() => {
-  __closeDb();
+afterEach(async () => {
+  await __closeDb();
   rmSync(dir, { recursive: true, force: true });
 });
 
 describe("schema migration v1 -> v2", () => {
-  it("stamps a brand-new store at v2 without emitting a backup", () => {
+  it("stamps a brand-new store at v2 without emitting a backup", async () => {
     const file = freshDir();
-    expect(listLabels("")).toEqual([]); // opens + migrates
+    expect(await listLabels("")).toEqual([]); // opens + migrates
 
     expect(raw(file, (d) => (d.prepare("PRAGMA user_version").get() as { user_version: number }).user_version)).toBe(2);
     expect(readdirSync(dir).filter((f) => f.includes(".bak"))).toHaveLength(0);
   });
 
-  it("renames the application scope and leaves other scopes alone", () => {
+  it("renames the application scope and leaves other scopes alone", async () => {
     const file = freshDir();
     seedV1(file, {
       labels: [
@@ -97,12 +98,12 @@ describe("schema migration v1 -> v2", () => {
       ],
     });
 
-    expect(listLabels("", "project")).toMatchObject([{ ref: "backend", label: "Backend" }]);
-    expect(listLabels("", "environment")).toHaveLength(1);
-    expect(listLabels("", "workspace")).toHaveLength(1);
+    expect(await listLabels("", "project")).toMatchObject([{ ref: "backend", label: "Backend" }]);
+    expect(await listLabels("", "environment")).toHaveLength(1);
+    expect(await listLabels("", "workspace")).toHaveLength(1);
   });
 
-  it("renames the credential key and its app field, preserving every other field", () => {
+  it("renames the credential key and its app field, preserving every other field", async () => {
     const file = freshDir();
     seedV1(file, {
       config: [
@@ -111,7 +112,7 @@ describe("schema migration v1 -> v2", () => {
       ],
     });
 
-    const creds = getConfig<Record<string, unknown>[]>("project-credentials::team-a");
+    const creds = await getConfig<Record<string, unknown>[]>("project-credentials::team-a");
     expect(creds?.[0]).toEqual({
       project: "api",
       level: "viewer",
@@ -122,20 +123,20 @@ describe("schema migration v1 -> v2", () => {
       roles: [{ env: "prod", role: "api-prod-x", policy: "api-read" }],
       createdAt: 7,
     });
-    expect(getConfig("app-credentials::team-a")).toBeNull();
+    expect(await getConfig("app-credentials::team-a")).toBeNull();
     // untouched: AccessRole keys on `name`, it has no app field
-    expect(getConfig<unknown[]>("access-roles::team-a")).toEqual([{ name: "r", level: "viewer" }]);
+    expect(await getConfig<unknown[]>("access-roles::team-a")).toEqual([{ name: "r", level: "viewer" }]);
     // the rename must not pose as an operator edit
-    expect(raw(file, (d) => d.prepare("SELECT updated_at FROM config WHERE key = ?").get("project-credentials::team-a"))).toMatchObject({ updated_at: 1000 });
+    expect(raw(file, (d) => d.prepare("SELECT updated_at FROM openbao_ui_config WHERE key = ?").get("project-credentials::team-a"))).toMatchObject({ updated_at: 1000 });
   });
 
-  it("writes a backup that still reads as v1", () => {
+  it("writes a backup that still reads as v1", async () => {
     const file = freshDir();
     seedV1(file, {
       labels: [["", "application", "backend", "Backend", null, null, null, 5]],
       config: [["app-credentials::", CRED]],
     });
-    listLabels("");
+    await listLabels("");
 
     const bak = `${file}.pre-v2.bak`;
     expect(raw(bak, (d) => (d.prepare("PRAGMA user_version").get() as { user_version: number }).user_version)).toBe(0);
@@ -143,50 +144,53 @@ describe("schema migration v1 -> v2", () => {
     expect(raw(bak, (d) => d.prepare("SELECT count(*) AS n FROM config WHERE key = 'app-credentials::'").get())).toMatchObject({ n: 1 });
   });
 
-  it("renames the root namespace's key, whose suffix is empty", () => {
+  it("renames the root namespace's key, whose suffix is empty", async () => {
     const file = freshDir();
     seedV1(file, { config: [["app-credentials::", CRED]] });
 
-    expect(getConfig<Record<string, unknown>[]>("project-credentials::")?.[0]).toMatchObject({ project: "api" });
-    expect(getConfig("app-credentials::")).toBeNull();
+    expect((await getConfig<Record<string, unknown>[]>("project-credentials::"))?.[0]).toMatchObject({ project: "api" });
+    expect(await getConfig("app-credentials::")).toBeNull();
   });
 
-  it("rewrites a namespace containing the prefix and a LIKE wildcard exactly once", () => {
+  it("rewrites a namespace containing the prefix and a LIKE wildcard exactly once", async () => {
     const file = freshDir();
     seedV1(file, { config: [["app-credentials::odd%app-credentials::x", CRED]] });
 
-    expect(getConfig("project-credentials::odd%app-credentials::x")).not.toBeNull();
-    expect(getConfig("app-credentials::odd%app-credentials::x")).toBeNull();
+    expect(await getConfig("project-credentials::odd%app-credentials::x")).not.toBeNull();
+    expect(await getConfig("app-credentials::odd%app-credentials::x")).toBeNull();
   });
 
-  it("is idempotent across reopens", () => {
+  it("is idempotent across reopens", async () => {
     const file = freshDir();
     seedV1(file, { labels: [["", "application", "backend", "B", null, null, null, 5]] });
-    listLabels("");
-    __closeDb();
-    listLabels("");
+    await listLabels("");
+    await __closeDb();
+    await listLabels("");
 
-    expect(readdirSync(dir).filter((f) => f.includes(".bak"))).toHaveLength(1);
-    expect(listLabels("", "project")).toHaveLength(1);
+    expect(readdirSync(dir).filter((f) => f.includes(".bak")).sort()).toEqual([
+      "ui.db.pre-0002_adopt_legacy_sqlite_tables.bak",
+      "ui.db.pre-v2.bak",
+    ]);
+    expect(await listLabels("", "project")).toHaveLength(1);
   });
 
   it.each([
     ["unparseable JSON", "{not json"],
     ["a non-array payload", JSON.stringify({ creds: [] })],
-  ])("aborts and rolls back on %s, changing nothing", (_label, json) => {
+  ])("aborts and rolls back on %s, changing nothing", async (_label, json) => {
     const file = freshDir();
     seedV1(file, {
       labels: [["", "application", "backend", "B", null, null, null, 5]],
       config: [["app-credentials::x", json]],
     });
 
-    expect(() => listLabels("")).toThrow(/refusing to migrate/);
+    await expect(listLabels("")).rejects.toThrow(/refusing to migrate/);
     expect(raw(file, (d) => (d.prepare("PRAGMA user_version").get() as { user_version: number }).user_version)).toBe(0);
     expect(raw(file, (d) => d.prepare("SELECT scope FROM labels").get())).toMatchObject({ scope: "application" });
     expect(raw(file, (d) => d.prepare("SELECT count(*) AS n FROM config WHERE key = 'app-credentials::x'").get())).toMatchObject({ n: 1 });
   });
 
-  it("aborts when the destination key already exists", () => {
+  it("aborts when the destination key already exists", async () => {
     const file = freshDir();
     seedV1(file, {
       config: [
@@ -195,11 +199,11 @@ describe("schema migration v1 -> v2", () => {
       ],
     });
 
-    expect(() => listLabels("")).toThrow(/rolled back/);
+    await expect(listLabels("")).rejects.toThrow(/rolled back/);
     expect(raw(file, (d) => (d.prepare("PRAGMA user_version").get() as { user_version: number }).user_version)).toBe(0);
   });
 
-  it("aborts when a project-scoped label already occupies the primary key", () => {
+  it("aborts when a project-scoped label already occupies the primary key", async () => {
     const file = freshDir();
     seedV1(file, {
       labels: [
@@ -208,31 +212,31 @@ describe("schema migration v1 -> v2", () => {
       ],
     });
 
-    expect(() => listLabels("ns")).toThrow(/rolled back/);
+    await expect(listLabels("ns")).rejects.toThrow(/rolled back/);
     expect(raw(file, (d) => d.prepare("SELECT count(*) AS n FROM labels WHERE scope = 'application'").get())).toMatchObject({ n: 1 });
   });
 
-  it("recovers once the offending row is fixed, caching no broken state", () => {
+  it("recovers once the offending row is fixed, caching no broken state", async () => {
     const file = freshDir();
     seedV1(file, {
       labels: [["", "application", "backend", "B", null, null, null, 5]],
       config: [["app-credentials::x", "{not json"]],
     });
 
-    expect(() => listLabels("")).toThrow(/refusing to migrate/);
+    await expect(listLabels("")).rejects.toThrow(/refusing to migrate/);
     raw(file, (d) =>
       d.prepare("UPDATE config SET json = ? WHERE key = ?").run(CRED, "app-credentials::x"),
     );
-    __closeDb();
+    await __closeDb();
 
     // the retry must migrate cleanly rather than trip over a half-open handle
-    expect(listLabels("", "project")).toHaveLength(1);
-    expect(getConfig<Record<string, unknown>[]>("project-credentials::x")?.[0]).toMatchObject({
+    expect(await listLabels("", "project")).toHaveLength(1);
+    expect((await getConfig<Record<string, unknown>[]>("project-credentials::x"))?.[0]).toMatchObject({
       project: "api",
     });
   });
 
-  it("keeps a single backup however many times a failing migration is retried", () => {
+  it("keeps a single backup however many times a failing migration is retried", async () => {
     const file = freshDir();
     seedV1(file, {
       labels: [["", "application", "backend", "B", null, null, null, 5]],
@@ -240,53 +244,64 @@ describe("schema migration v1 -> v2", () => {
     });
 
     for (let i = 0; i < 3; i++) {
-      expect(() => listLabels("")).toThrow(/refusing to migrate/);
-      __closeDb();
+      await expect(listLabels("")).rejects.toThrow(/refusing to migrate/);
+      await __closeDb();
     }
 
     expect(readdirSync(dir).filter((f) => f.includes(".bak"))).toEqual(["ui.db.pre-v2.bak"]);
     expect(raw(`${file}.pre-v2.bak`, (d) => d.prepare("SELECT scope FROM labels").get())).toMatchObject({ scope: "application" });
   });
 
-  it("passes through entries that are already v2 or are not objects", () => {
+  it("passes through entries that are already v2 or are not objects", async () => {
     const file = freshDir();
     seedV1(file, {
       config: [["app-credentials::x", JSON.stringify([{ project: "done" }, null, "odd"])]],
     });
 
-    expect(getConfig<unknown[]>("project-credentials::x")).toEqual([{ project: "done" }, null, "odd"]);
+    expect(await getConfig<unknown[]>("project-credentials::x")).toEqual([{ project: "done" }, null, "odd"]);
   });
 
-  it("takes no backup for an in-memory store", () => {
+  it("takes no backup for an in-memory store", async () => {
     freshDir();
     process.env.UI_DB_PATH = ":memory:";
-    expect(listLabels("")).toEqual([]);
+    expect(await listLabels("")).toEqual([]);
 
     expect(readdirSync(process.cwd()).filter((f) => f.startsWith(":memory:"))).toHaveLength(0);
   });
 });
 
-describe("Drizzle migrations", () => {
+describe("Kysely migrations", () => {
   const applied = (file: string) =>
-    raw(file, (d) => d.prepare("SELECT name FROM openbao_ui_migrations ORDER BY id").all().map((r) => r.name));
-  const shipped = () => readdirSync(join(process.cwd(), "drizzle", "sqlite")).sort();
+    raw(file, (d) => d.prepare("SELECT name FROM openbao_ui_migrations ORDER BY name").all().map((r) => r.name));
+  const tables = (file: string) =>
+    raw(file, (d) => d.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('labels', 'config')").all());
 
-  it("adopts a v2 store made before Drizzle without touching its rows", () => {
+  it("moves a v2 store's rows into the new tables and keeps a backup of the old ones", async () => {
     const file = freshDir();
     seedV1(file, { labels: [["", "project", "api", "API", null, null, null, 1]], config: [["ui", '{"a":1}']] });
     raw(file, (d) => d.exec("PRAGMA user_version = 2"));
-    expect(listLabels("", "project")).toMatchObject([{ ref: "api", label: "API" }]);
-    expect(getConfig("ui")).toEqual({ a: 1 });
-    expect(applied(file)).toEqual(shipped());
-    expect(readdirSync(dir).filter((f) => f.endsWith(".bak"))).toEqual([]);
+    expect(await listLabels("", "project")).toMatchObject([{ ref: "api", label: "API", updated_at: 1 }]);
+    expect(await getConfig("ui")).toEqual({ a: 1 });
+    expect(applied(file)).toEqual(Object.keys(migrations).sort());
+    expect(tables(file)).toEqual([]);
+    expect(readdirSync(dir).filter((f) => f.endsWith(".bak"))).toEqual(["ui.db.pre-0002_adopt_legacy_sqlite_tables.bak"]);
+    expect(tables(`${file}.pre-0002_adopt_legacy_sqlite_tables.bak`)).toHaveLength(2);
   });
 
-  it("records each migration once across reopens", () => {
+  it("records each migration once across reopens", async () => {
     const file = freshDir();
-    listLabels("");
-    __closeDb();
-    listLabels("");
-    expect(applied(file)).toEqual(shipped());
+    await listLabels("");
+    await __closeDb();
+    await listLabels("");
+    expect(applied(file)).toEqual(Object.keys(migrations).sort());
     expect(raw(file, (d) => d.prepare("PRAGMA user_version").get())).toEqual({ user_version: 2 });
+  });
+
+  it("serializes concurrent config patches instead of losing one", async () => {
+    freshDir();
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) => updateConfig<Record<string, number>>("ui", (c) => ({ ...c, [`k${i}`]: i }))),
+    );
+    expect(Object.keys((await getConfig<Record<string, number>>("ui")) ?? {})).toHaveLength(20);
   });
 });

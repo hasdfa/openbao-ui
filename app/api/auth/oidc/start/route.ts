@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { API_BASE } from "@/lib/base-path";
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig } from "@/lib/ui-store";
+import { getConfig } from "@/lib/db";
 import { loginNamespace } from "@/lib/login-namespace";
 import {
   resolveOidcStartRole,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig, setConfig } from "@/lib/ui-store";
+import { getConfig, updateConfig } from "@/lib/db";
 import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
 import { isJsonObject, readJsonObject } from "@/lib/request-body";
@@ -51,13 +51,11 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ errors: ["invalid onboarding progress"] }, { status: 400 });
   }
   return metadataResponse(async () => {
-    const current = (await getConfig<Onboarding>(key(ns))) ?? {};
-    const merged = {
+    const merged = await updateConfig<Onboarding>(key(ns), (current) => ({
       ...current,
       ...(dismissed !== undefined ? { dismissed } : {}),
-      steps: { ...current.steps, ...steps },
-    };
-    await setConfig(key(ns), merged);
+      steps: { ...current?.steps, ...(steps as Onboarding["steps"]) },
+    }));
     return { onboarding: merged };
   });
 }

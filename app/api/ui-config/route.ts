@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig, setConfig } from "@/lib/ui-store";
+import { getConfig, updateConfig } from "@/lib/db";
 import { loginNamespace } from "@/lib/login-namespace";
 import { metadataResponse } from "@/lib/metadata-response";
 import { isStringArray } from "@/lib/metadata-validation";
@@ -136,11 +136,13 @@ export async function PUT(req: NextRequest) {
   }
 
   return metadataResponse(async () => {
-    const merged: UiConfig = { ...(await getConfig<UiConfig>(CONFIG_KEY)), ...body };
-    for (const [key, value] of Object.entries(body)) {
-      if (value === null) delete merged[key];
-    }
-    await setConfig(CONFIG_KEY, merged);
+    const merged = await updateConfig<UiConfig>(CONFIG_KEY, (current) => {
+      const next: UiConfig = { ...current, ...body };
+      for (const [key, value] of Object.entries(body)) {
+        if (value === null) delete next[key];
+      }
+      return next;
+    });
     return { config: merged };
   });
 }

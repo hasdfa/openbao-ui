@@ -1,8 +1,7 @@
-import { exportDatabase } from "@/lib/db";
+import { exportDatabase, externalStoreUrl } from "@/lib/db";
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { openbao, OpenBaoRequestError } from "@/lib/openbao";
 import { getToken } from "@/lib/session";
-import { externalStoreUrl } from "@/lib/ui-store";
 
 // Whoever may take a Raft snapshot (every secret, encrypted) may also copy the UI
 // metadata, so a backup job needs no extra grant.
@@ -49,7 +48,7 @@ export async function POST(req: Request) {
 
   let body: Buffer;
   try {
-    body = exportDatabase();
+    body = await exportDatabase();
   } catch {
     return deny(503, "could not export the UI database");
   }

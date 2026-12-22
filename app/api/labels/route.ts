@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { listLabels, upsertLabel, type LabelScope } from "@/lib/ui-store";
+import { listLabels, upsertLabel, type LabelScope } from "@/lib/db";
 import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
 import { readJsonObject } from "@/lib/request-body";
