@@ -50,6 +50,7 @@ Keep the mount at `/bao/file` for the combined image and `/data` for the UI-only
 - **The UI database changes format.** On first use the UI moves the rows of `ui.db` into new tables and leaves a copy beside it, `ui.db.pre-0002_adopt_legacy_sqlite_tables.bak`. Version 0.1.0 cannot read the new file. To go back, stop the UI and restore that copy as `ui.db`.
 - **The UI-only image starts in raw mode.** See the next section before you upgrade.
 - **The combined image caps the audit log**, except under the Helm chart. Past 100 MB it moves `audit.log` to `audit.log.1` and replaces the older copy. If you must keep every entry, copy them off the volume or raise `AUDIT_LOG_MAX_MB`. See [Audit log](/openbao-ui/operations/audit-log/).
+- **Sync your access roles.** In 0.1.0, people with a scoped access role saw an empty project list. The fix is in the policy, so open Access, Team and select **Sync** on each role you made earlier. It needs OpenBao 2.4 or newer.
 - **Rotate project credentials once more.** In 0.1.0, rotating a credential left its older SecretIDs valid. A rotation in 0.2.0 destroys all of them, including those left behind earlier.
 
 ### The UI-only image now defaults to raw mode
