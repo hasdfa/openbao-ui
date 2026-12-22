@@ -75,6 +75,12 @@ through the proxy, proving the frontend ↔ backend wiring end to end.
 Config via env (see `.env.example`): `OPENBAO_ADDR`, `BAO_COOKIE_NAME`, and the
 optional `OPENBAO_UI_PUBLIC_URL` ([behind a reverse proxy](#behind-a-reverse-proxy)).
 
+**Changing the UI database schema:** edit all three files in `lib/schema/`
+(SQLite, PostgreSQL, MySQL), then run `NAME=<change> pnpm db:generate`. It writes
+one migration per dialect under `drizzle/`. Commit them; the UI applies pending
+migrations when it opens the database. Set `UI_STORE_TEST_URLS` to run
+`tests/unit/ui-store-external.test.ts` against real PostgreSQL or MySQL.
+
 ### Architecture detail: client data flow
 
 Interactive pages use **TanStack Query** against an **authenticated BFF proxy**
@@ -344,9 +350,9 @@ docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 \
 
 ### External database instead of `ui.db`
 
-To run the UI without a writable volume, set `UI_DB_URL` to a PostgreSQL,
-MySQL/MariaDB or MongoDB database. The UI then keeps its settings there and
-never opens `ui.db`:
+To run the UI without a writable volume, set `UI_DB_URL` to a PostgreSQL or
+MySQL/MariaDB database. The UI then keeps its settings there and never opens
+`ui.db`:
 
 ```bash
 docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 --read-only \
@@ -355,12 +361,13 @@ docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 --read-only \
   ghcr.io/hasdfa/openbao-ui-standalone:<version>
 ```
 
-- Schemes: `postgres://` or `postgresql://`, `mysql://` or `mariadb://`, and
-  `mongodb://` or `mongodb+srv://`. Driver options go in the URL query string.
-  For MongoDB, name the database in the path.
-- On first use the UI creates two tables (or collections), `openbao_ui_labels` and
-  `openbao_ui_config`, so its user needs the right to create them. It can share a
-  database with other applications.
+- Schemes: `postgres://` or `postgresql://`, and `mysql://` or `mariadb://`.
+  Driver options go in the URL query string.
+- On connect the UI applies its pending schema migrations. It creates
+  `openbao_ui_labels`, `openbao_ui_config` and `openbao_ui_migrations`, so its
+  user needs the right to create and alter tables. On PostgreSQL, the right to
+  create in its schema is enough (tables go to the first schema on its
+  `search_path`). It can share a database with other applications.
 - Nothing is copied from an existing `ui.db`. Back the database up with its own
   tools: `POST /ui2/api/ui-db/export` answers 409 while `UI_DB_URL` is set.
 - If the database is unreachable, settings pages report that UI storage is

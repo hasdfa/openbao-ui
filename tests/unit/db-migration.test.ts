@@ -265,3 +265,28 @@ describe("schema migration v1 -> v2", () => {
     expect(readdirSync(process.cwd()).filter((f) => f.startsWith(":memory:"))).toHaveLength(0);
   });
 });
+
+describe("Drizzle migrations", () => {
+  const applied = (file: string) =>
+    raw(file, (d) => d.prepare("SELECT name FROM openbao_ui_migrations ORDER BY id").all().map((r) => r.name));
+  const shipped = () => readdirSync(join(process.cwd(), "drizzle", "sqlite")).sort();
+
+  it("adopts a v2 store made before Drizzle without touching its rows", () => {
+    const file = freshDir();
+    seedV1(file, { labels: [["", "project", "api", "API", null, null, null, 1]], config: [["ui", '{"a":1}']] });
+    raw(file, (d) => d.exec("PRAGMA user_version = 2"));
+    expect(listLabels("", "project")).toMatchObject([{ ref: "api", label: "API" }]);
+    expect(getConfig("ui")).toEqual({ a: 1 });
+    expect(applied(file)).toEqual(shipped());
+    expect(readdirSync(dir).filter((f) => f.endsWith(".bak"))).toEqual([]);
+  });
+
+  it("records each migration once across reopens", () => {
+    const file = freshDir();
+    listLabels("");
+    __closeDb();
+    listLabels("");
+    expect(applied(file)).toEqual(shipped());
+    expect(raw(file, (d) => d.prepare("PRAGMA user_version").get())).toEqual({ user_version: 2 });
+  });
+});

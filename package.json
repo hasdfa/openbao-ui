@@ -11,14 +11,15 @@
     "typecheck": "tsc --noEmit",
     "mock:bao": "node scripts/mock-openbao.mjs",
     "e2e": "playwright test",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:generate": "for d in sqlite postgresql mysql; do DRIZZLE_DIALECT=$d drizzle-kit generate --name \"${NAME:-migration}\" || exit 1; done"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.100.14",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "drizzle-orm": "1.0.0-rc.6",
     "lucide-react": "^1.17.0",
-    "mongodb": "^8.0.0",
     "mysql2": "^3.27.0",
     "next": "16.4.6",
     "pg": "^8.23.1",
@@ -34,6 +35,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
+    "drizzle-kit": "1.0.0-rc.6",
     "eslint": "^9.39.4",
     "eslint-config-next": "16.4.6",
     "playwright": "^1.60.0",

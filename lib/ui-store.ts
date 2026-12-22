@@ -2,12 +2,15 @@
  * Where the UI keeps its metadata (labels and config rows).
  *
  * Default: the embedded SQLite file in lib/db.ts. When UI_DB_URL is set, the same
- * two tables live in an external PostgreSQL, MySQL/MariaDB or MongoDB instead, so
- * the UI needs no writable filesystem. The driver is chosen by the URL scheme and
- * loaded only when configured. Server-only.
+ * two tables live in an external PostgreSQL or MySQL/MariaDB instead, so the UI
+ * needs no writable filesystem. The driver is chosen by the URL scheme and loaded
+ * only when configured; pending Drizzle migrations run on connect. Server-only.
  */
+import { and, asc, eq, sql } from "drizzle-orm";
+
 import * as sqlite from "@/lib/db";
 import { clean, type Label, type LabelInput, type LabelScope } from "@/lib/db";
+import { MIGRATIONS_TABLE, migrationsFolder } from "@/lib/schema/migrations";
 
 export type { Label, LabelScope } from "@/lib/db";
 
@@ -19,163 +22,125 @@ type Store = {
   putConfigJson(key: string, json: string, updatedAt: number): Promise<void>;
 };
 
-// Prefixed so the tables can share a database with other applications.
-const LABELS = "openbao_ui_labels";
-const CONFIG = "openbao_ui_config";
-
 export function externalStoreUrl(): string | null {
   return process.env.UI_DB_URL?.trim() || null;
 }
 
-const toLabel = (r: Record<string, unknown>): Label => ({
-  namespace: String(r.namespace),
-  scope: r.scope as LabelScope,
-  ref: String(r.ref),
-  label: (r.label as string | null) ?? null,
-  description: (r.description as string | null) ?? null,
-  color: (r.color as string | null) ?? null,
-  env_group: (r.env_group as string | null) ?? null,
-  // pg returns BIGINT as a string.
-  updated_at: Number(r.updated_at),
-});
-
 async function postgresStore(url: string): Promise<Store> {
-  const { Pool } = await import("pg");
+  const [{ Client, Pool }, { drizzle }, { migrate }, { labels, config }] = await Promise.all([
+    import("pg"),
+    import("drizzle-orm/node-postgres"),
+    import("drizzle-orm/node-postgres/migrator"),
+    import("@/lib/schema/pg"),
+  ]);
+
+  // Migrate on a dedicated connection. Drizzle always runs CREATE SCHEMA IF NOT
+  // EXISTS for its bookkeeping schema, and Postgres checks the database-level
+  // CREATE grant before it checks existence, so a user allowed to create tables
+  // only in its own schema would fail. We point Drizzle at that schema, which
+  // exists by definition, and skip the statement.
+  const migrator = new Client({ connectionString: url });
+  await migrator.connect();
+  try {
+    const { rows } = await migrator.query<{ schema: string | null }>("SELECT current_schema() AS schema");
+    const schema = rows[0].schema;
+    if (!schema) throw new Error("UI_DB_URL: no schema on the search_path exists");
+    const query = migrator.query.bind(migrator);
+    migrator.query = ((q: string | { text: string }, ...rest: unknown[]) =>
+      (typeof q === "string" ? q : q.text).trimStart().startsWith("CREATE SCHEMA IF NOT EXISTS")
+        ? Promise.resolve({ rows: [], rowCount: 0 })
+        : (query as (...args: unknown[]) => unknown)(q, ...rest)) as typeof migrator.query;
+    await migrate(drizzle({ client: migrator }), {
+      migrationsFolder: migrationsFolder("pg"),
+      migrationsTable: MIGRATIONS_TABLE,
+      migrationsSchema: schema,
+    });
+  } finally {
+    await migrator.end().catch(() => {});
+  }
+
   const pool = new Pool({ connectionString: url, max: 5 });
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS ${LABELS} (
-      namespace TEXT NOT NULL, scope TEXT NOT NULL, ref TEXT NOT NULL,
-      label TEXT, description TEXT, color TEXT, env_group TEXT,
-      updated_at BIGINT NOT NULL,
-      PRIMARY KEY (namespace, scope, ref)
-    );
-    CREATE TABLE IF NOT EXISTS ${CONFIG} (
-      key TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at BIGINT NOT NULL
-    );
-  `);
+  const db = drizzle({ client: pool });
+  const key = (namespace: string, scope: LabelScope, ref: string) =>
+    and(eq(labels.namespace, namespace), eq(labels.scope, scope), eq(labels.ref, ref));
   // COLLATE "C" keeps SQLite's byte order regardless of the database locale.
+  const byteOrder = (column: typeof labels.ref | typeof labels.scope) => sql`${column} COLLATE "C"`;
   return {
     async listLabels(namespace, scope) {
-      const { rows } = scope
-        ? await pool.query(`SELECT * FROM ${LABELS} WHERE namespace = $1 AND scope = $2 ORDER BY ref COLLATE "C"`, [namespace, scope])
-        : await pool.query(`SELECT * FROM ${LABELS} WHERE namespace = $1 ORDER BY scope, ref COLLATE "C"`, [namespace]);
-      return rows.map(toLabel);
+      const rows = scope
+        ? await db.select().from(labels).where(and(eq(labels.namespace, namespace), eq(labels.scope, scope))).orderBy(byteOrder(labels.ref))
+        : await db.select().from(labels).where(eq(labels.namespace, namespace)).orderBy(byteOrder(labels.scope), byteOrder(labels.ref));
+      return rows as Label[];
     },
-    async putLabel(l) {
-      await pool.query(
-        `INSERT INTO ${LABELS} (namespace, scope, ref, label, description, color, env_group, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         ON CONFLICT (namespace, scope, ref) DO UPDATE SET
-           label = excluded.label, description = excluded.description, color = excluded.color,
-           env_group = excluded.env_group, updated_at = excluded.updated_at`,
-        [l.namespace, l.scope, l.ref, l.label, l.description, l.color, l.env_group, l.updated_at],
-      );
+    async putLabel(row) {
+      const { label, description, color, env_group, updated_at } = row;
+      await db.insert(labels).values(row).onConflictDoUpdate({
+        target: [labels.namespace, labels.scope, labels.ref],
+        set: { label, description, color, env_group, updated_at },
+      });
     },
     async deleteLabel(namespace, scope, ref) {
-      await pool.query(`DELETE FROM ${LABELS} WHERE namespace = $1 AND scope = $2 AND ref = $3`, [namespace, scope, ref]);
+      await db.delete(labels).where(key(namespace, scope, ref));
     },
-    async getConfigJson(key) {
-      const { rows } = await pool.query(`SELECT json FROM ${CONFIG} WHERE key = $1`, [key]);
-      return rows[0]?.json ?? null;
+    async getConfigJson(k) {
+      const [row] = await db.select({ json: config.json }).from(config).where(eq(config.key, k));
+      return row?.json ?? null;
     },
-    async putConfigJson(key, json, updatedAt) {
-      await pool.query(
-        `INSERT INTO ${CONFIG} (key, json, updated_at) VALUES ($1, $2, $3)
-         ON CONFLICT (key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`,
-        [key, json, updatedAt],
-      );
+    async putConfigJson(k, json, updated_at) {
+      await db.insert(config).values({ key: k, json, updated_at })
+        .onConflictDoUpdate({ target: config.key, set: { json, updated_at } });
     },
   };
 }
 
 async function mysqlStore(url: string): Promise<Store> {
-  const mysql = await import("mysql2/promise");
+  const [mysql, { drizzle }, { migrate }, { labels, config }] = await Promise.all([
+    import("mysql2/promise"),
+    import("drizzle-orm/mysql2"),
+    import("drizzle-orm/mysql2/migrator"),
+    import("@/lib/schema/mysql"),
+  ]);
   const pool = mysql.createPool({ uri: url, connectionLimit: 5 });
-  // utf8mb4_bin: case-sensitive keys, like SQLite. Key lengths stay under InnoDB's
-  // 3072-byte index limit.
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS ${LABELS} (
-      namespace VARCHAR(255) NOT NULL, scope VARCHAR(32) NOT NULL, ref VARCHAR(400) NOT NULL,
-      label TEXT, description TEXT, color TEXT, env_group TEXT,
-      updated_at BIGINT NOT NULL,
-      PRIMARY KEY (namespace, scope, ref)
-    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS ${CONFIG} (
-      \`key\` VARCHAR(700) NOT NULL PRIMARY KEY, json MEDIUMTEXT NOT NULL, updated_at BIGINT NOT NULL
-    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
-  return {
-    async listLabels(namespace, scope) {
-      const [rows] = scope
-        ? await pool.query(`SELECT * FROM ${LABELS} WHERE namespace = ? AND scope = ? ORDER BY ref`, [namespace, scope])
-        : await pool.query(`SELECT * FROM ${LABELS} WHERE namespace = ? ORDER BY scope, ref`, [namespace]);
-      return (rows as Record<string, unknown>[]).map(toLabel);
-    },
-    async putLabel(l) {
-      // VALUES() rather than a row alias, so MariaDB works too.
-      await pool.query(
-        `INSERT INTO ${LABELS} (namespace, scope, ref, label, description, color, env_group, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE label = VALUES(label), description = VALUES(description),
-           color = VALUES(color), env_group = VALUES(env_group), updated_at = VALUES(updated_at)`,
-        [l.namespace, l.scope, l.ref, l.label, l.description, l.color, l.env_group, l.updated_at],
-      );
-    },
-    async deleteLabel(namespace, scope, ref) {
-      await pool.query(`DELETE FROM ${LABELS} WHERE namespace = ? AND scope = ? AND ref = ?`, [namespace, scope, ref]);
-    },
-    async getConfigJson(key) {
-      const [rows] = await pool.query(`SELECT json FROM ${CONFIG} WHERE \`key\` = ?`, [key]);
-      return (rows as { json: string }[])[0]?.json ?? null;
-    },
-    async putConfigJson(key, json, updatedAt) {
-      await pool.query(
-        `INSERT INTO ${CONFIG} (\`key\`, json, updated_at) VALUES (?, ?, ?)
-         ON DUPLICATE KEY UPDATE json = VALUES(json), updated_at = VALUES(updated_at)`,
-        [key, json, updatedAt],
-      );
-    },
-  };
-}
-
-async function mongoStore(url: string): Promise<Store> {
-  const { MongoClient } = await import("mongodb");
-  const client = await new MongoClient(url, { maxPoolSize: 5 }).connect();
-  // The database named in the URL path; the driver defaults to "test" without one.
-  const db = client.db();
-  const labels = db.collection<Label>(LABELS);
-  const config = db.collection<{ _id: string; json: string; updated_at: number }>(CONFIG);
-  await labels.createIndex({ namespace: 1, scope: 1, ref: 1 }, { unique: true });
-  const noId = { projection: { _id: 0 } };
-  return {
-    async listLabels(namespace, scope) {
-      const filter = scope ? { namespace, scope } : { namespace };
-      const sort: Record<string, 1> = scope ? { ref: 1 } : { scope: 1, ref: 1 };
-      return (await labels.find(filter, noId).sort(sort).toArray()).map(toLabel);
-    },
-    async putLabel(l) {
-      const { namespace, scope, ref } = l;
-      await labels.replaceOne({ namespace, scope, ref }, l, { upsert: true });
-    },
-    async deleteLabel(namespace, scope, ref) {
-      await labels.deleteOne({ namespace, scope, ref });
-    },
-    async getConfigJson(key) {
-      return (await config.findOne({ _id: key }))?.json ?? null;
-    },
-    async putConfigJson(key, json, updatedAt) {
-      await config.replaceOne({ _id: key }, { json, updated_at: updatedAt }, { upsert: true });
-    },
-  };
+  try {
+    const db = drizzle({ client: pool });
+    await migrate(db, { migrationsFolder: migrationsFolder("mysql"), migrationsTable: MIGRATIONS_TABLE });
+    const key = (namespace: string, scope: LabelScope, ref: string) =>
+      and(eq(labels.namespace, namespace), eq(labels.scope, scope), eq(labels.ref, ref));
+    return {
+      async listLabels(namespace, scope) {
+        // The tables use utf8mb4_bin, so this is byte order like SQLite.
+        const rows = scope
+          ? await db.select().from(labels).where(and(eq(labels.namespace, namespace), eq(labels.scope, scope))).orderBy(asc(labels.ref))
+          : await db.select().from(labels).where(eq(labels.namespace, namespace)).orderBy(asc(labels.scope), asc(labels.ref));
+        return rows as Label[];
+      },
+      async putLabel(row) {
+        const { label, description, color, env_group, updated_at } = row;
+        await db.insert(labels).values(row).onDuplicateKeyUpdate({ set: { label, description, color, env_group, updated_at } });
+      },
+      async deleteLabel(namespace, scope, ref) {
+        await db.delete(labels).where(key(namespace, scope, ref));
+      },
+      async getConfigJson(k) {
+        const [row] = await db.select({ json: config.json }).from(config).where(eq(config.key, k));
+        return row?.json ?? null;
+      },
+      async putConfigJson(k, json, updated_at) {
+        await db.insert(config).values({ key: k, json, updated_at }).onDuplicateKeyUpdate({ set: { json, updated_at } });
+      },
+    };
+  } catch (err) {
+    await pool.end().catch(() => {});
+    throw err;
+  }
 }
 
 function openStore(url: string): Promise<Store> {
   const scheme = url.slice(0, url.indexOf(":")).toLowerCase();
   if (scheme === "postgres" || scheme === "postgresql") return postgresStore(url);
   if (scheme === "mysql" || scheme === "mariadb") return mysqlStore(url.replace(/^mariadb:/i, "mysql:"));
-  if (scheme === "mongodb" || scheme === "mongodb+srv") return mongoStore(url);
   // Never echo the URL: it usually carries a password.
-  return Promise.reject(new Error(`UI_DB_URL: unsupported scheme "${scheme}" (use postgres, mysql or mongodb)`));
+  return Promise.reject(new Error(`UI_DB_URL: unsupported scheme "${scheme}" (use postgres or mysql)`));
 }
 
 let _store: Promise<Store> | null = null;

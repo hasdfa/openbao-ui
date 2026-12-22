@@ -11,12 +11,21 @@
  * /bao/file/ui.db); override with UI_DB_PATH (":memory:" is honored for tests).
  *
  * Uses Node's built-in `node:sqlite` (no native dependency, no extra image
- * layers). Available unflagged on the Node 22 the runtime image ships.
+ * layers). Available unflagged on the Node 22 the runtime image ships. The
+ * schema lives in lib/schema/sqlite.ts; changes ship as Drizzle migrations
+ * (`pnpm db:generate`).
  */
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+import { and, asc, eq } from "drizzle-orm";
+import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
+import { migrate as runMigrations } from "drizzle-orm/node-sqlite/migrator";
+
+import { MIGRATIONS_TABLE, migrationsFolder } from "@/lib/schema/migrations";
+import { config, labels } from "@/lib/schema/sqlite";
 
 export type LabelScope = "workspace" | "environment" | "project";
 
@@ -36,9 +45,11 @@ function dbPath(): string {
   return process.env.UI_DB_PATH ?? "/bao/file/ui.db";
 }
 
-let _db: DatabaseSync | null = null;
+type Db = NodeSQLiteDatabase & { $client: DatabaseSync };
 
-function db(): DatabaseSync {
+let _db: Db | null = null;
+
+function db(): Db {
   if (_db) return _db;
   const path = dbPath();
   if (path !== ":memory:") {
@@ -53,18 +64,23 @@ function db(): DatabaseSync {
     "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
   );
   try {
-    migrate(d, path);
+    upgradeLegacyStore(d, path);
+    const orm = drizzle({ client: d });
+    runMigrations(orm, { migrationsFolder: migrationsFolder("sqlite"), migrationsTable: MIGRATIONS_TABLE });
+    _db = orm;
+    return orm;
   } catch (err) {
     // _db is only assigned on success, so without this an open handle leaks on
     // every request that retries after a failed migration.
     d.close();
     throw err;
   }
-  _db = d;
-  return d;
 }
 
-/** Current on-disk schema. Bump whenever migrate() gains a step. */
+/**
+ * The last schema version kept in PRAGMA user_version, before Drizzle took over.
+ * Frozen: new schema changes are Drizzle migrations in drizzle/sqlite.
+ */
 const SCHEMA_VERSION = 2;
 
 function userVersion(d: DatabaseSync): number {
@@ -78,27 +94,6 @@ function setUserVersion(d: DatabaseSync, v: number) {
   // v is a module constant, never caller input; the guard keeps it that way.
   if (!Number.isInteger(v)) throw new Error("schema version must be an integer");
   d.exec(`PRAGMA user_version = ${v}`);
-}
-
-function ensureSchema(d: DatabaseSync) {
-  d.exec(`
-    CREATE TABLE IF NOT EXISTS labels (
-      namespace   TEXT NOT NULL,
-      scope       TEXT NOT NULL,
-      ref         TEXT NOT NULL,
-      label       TEXT,
-      description TEXT,
-      color       TEXT,
-      env_group   TEXT,
-      updated_at  INTEGER NOT NULL,
-      PRIMARY KEY (namespace, scope, ref)
-    );
-    CREATE TABLE IF NOT EXISTS config (
-      key        TEXT PRIMARY KEY,
-      json       TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
-  `);
 }
 
 /**
@@ -210,29 +205,30 @@ function renameCredentialKeys(d: DatabaseSync) {
 }
 
 /**
- * Bring the store up to SCHEMA_VERSION. Called once per connection from db().
+ * Bring a store created before Drizzle up to v2, the schema Drizzle's baseline
+ * migration expects. Called once per connection from db(), before Drizzle runs.
  *
  * The version lives in PRAGMA user_version — a header field, so there is no meta
  * table to bootstrap, and it rolls back with the surrounding transaction. v1 is
  * implicit: the default 0 *with the tables already present*. A brand-new file is
- * 0 with no tables and goes straight to SCHEMA_VERSION with no rename pass and
- * no .bak left behind.
+ * marked v2 straight away, so the rename pass never runs on a store Drizzle made.
  *
  * Nothing in here may call db(), getConfig() or setConfig(): _db is not assigned
- * until migrate() returns, so a helper call would open a SECOND connection that
+ * until this returns, so a helper call would open a SECOND connection that
  * blocks on our own write lock.
  */
-function migrate(d: DatabaseSync, path: string) {
+function upgradeLegacyStore(d: DatabaseSync, path: string) {
   if (userVersion(d) >= SCHEMA_VERSION) return;
 
-  const fresh = isFreshDatabase(d);
+  if (isFreshDatabase(d)) {
+    setUserVersion(d, SCHEMA_VERSION);
+    return;
+  }
 
   // VACUUM INTO cannot run inside a transaction, so the snapshot is taken before
   // BEGIN. Nothing destructive has happened yet, so a crash in the gap only
-  // leaves a backup the next attempt supersedes. Skipped for :memory: (no file)
-  // and for fresh stores (nothing to lose, and a .bak per clean install is noise).
-  const backup =
-    fresh || path === ":memory:" ? null : backupBeforeMigration(d, path, SCHEMA_VERSION);
+  // leaves a backup the next attempt supersedes. Skipped for :memory: (no file).
+  const backup = path === ":memory:" ? null : backupBeforeMigration(d, path, SCHEMA_VERSION);
 
   // BEGIN IMMEDIATE, not a bare BEGIN: a deferred transaction takes a read lock
   // first, and the read->write upgrade can return SQLITE_BUSY *immediately*
@@ -247,11 +243,8 @@ function migrate(d: DatabaseSync, path: string) {
       d.exec("COMMIT");
       return;
     }
-    ensureSchema(d);
-    if (!fresh) {
-      renameApplicationScope(d);
-      renameCredentialKeys(d);
-    }
+    renameApplicationScope(d);
+    renameCredentialKeys(d);
     setUserVersion(d, SCHEMA_VERSION);
     d.exec("COMMIT");
   } catch (err) {
@@ -275,10 +268,8 @@ function migrate(d: DatabaseSync, path: string) {
 
 /** Test-only: close and forget the connection so a fresh UI_DB_PATH is picked up. */
 export function __closeDb() {
-  if (_db) {
-    _db.close();
-    _db = null;
-  }
+  _db?.$client.close();
+  _db = null;
 }
 
 /**
@@ -289,7 +280,7 @@ export function exportDatabase(): Buffer {
   const dir = mkdtempSync(join(tmpdir(), "ui-db-export-"));
   try {
     const file = join(dir, "ui.db");
-    db().prepare("VACUUM INTO ?").run(file);
+    db().$client.prepare("VACUUM INTO ?").run(file);
     return readFileSync(file);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -307,15 +298,9 @@ export const clean = (v: unknown): string | null => {
 /** All labels for a namespace, optionally narrowed to one scope. */
 export function listLabels(namespace: string, scope?: LabelScope): Label[] {
   const rows = scope
-    ? db()
-        .prepare(
-          "SELECT * FROM labels WHERE namespace = ? AND scope = ? ORDER BY ref",
-        )
-        .all(namespace, scope)
-    : db()
-        .prepare("SELECT * FROM labels WHERE namespace = ? ORDER BY scope, ref")
-        .all(namespace);
-  return rows as unknown as Label[];
+    ? db().select().from(labels).where(and(eq(labels.namespace, namespace), eq(labels.scope, scope))).orderBy(asc(labels.ref)).all()
+    : db().select().from(labels).where(eq(labels.namespace, namespace)).orderBy(asc(labels.scope), asc(labels.ref)).all();
+  return rows as Label[];
 }
 
 export type LabelInput = {
@@ -342,42 +327,37 @@ export function upsertLabel(input: LabelInput): Label | null {
 
   if (!label && !description && !color && !env_group) {
     db()
-      .prepare("DELETE FROM labels WHERE namespace = ? AND scope = ? AND ref = ?")
-      .run(namespace, scope, ref);
+      .delete(labels)
+      .where(and(eq(labels.namespace, namespace), eq(labels.scope, scope), eq(labels.ref, ref)))
+      .run();
     return null;
   }
 
-  const updated_at = Date.now();
+  const row: Label = { namespace, scope, ref, label, description, color, env_group, updated_at: Date.now() };
   db()
-    .prepare(
-      `INSERT INTO labels (namespace, scope, ref, label, description, color, env_group, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(namespace, scope, ref) DO UPDATE SET
-         label = excluded.label,
-         description = excluded.description,
-         color = excluded.color,
-         env_group = excluded.env_group,
-         updated_at = excluded.updated_at`,
-    )
-    .run(namespace, scope, ref, label, description, color, env_group, updated_at);
-
-  return { namespace, scope, ref, label, description, color, env_group, updated_at };
+    .insert(labels)
+    .values(row)
+    .onConflictDoUpdate({
+      target: [labels.namespace, labels.scope, labels.ref],
+      set: { label, description, color, env_group, updated_at: row.updated_at },
+    })
+    .run();
+  return row;
 }
 
 // --- config ---------------------------------------------------------------
 
 export function getConfig<T = unknown>(key: string): T | null {
-  const row = db().prepare("SELECT json FROM config WHERE key = ?").get(key) as
-    | { json: string }
-    | undefined;
+  const row = db().select({ json: config.json }).from(config).where(eq(config.key, key)).get();
   return row ? (JSON.parse(row.json) as T) : null;
 }
 
 export function setConfig(key: string, value: unknown): void {
+  const json = JSON.stringify(value);
+  const updated_at = Date.now();
   db()
-    .prepare(
-      `INSERT INTO config (key, json, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`,
-    )
-    .run(key, JSON.stringify(value), Date.now());
+    .insert(config)
+    .values({ key, json, updated_at })
+    .onConflictDoUpdate({ target: config.key, set: { json, updated_at } })
+    .run();
 }

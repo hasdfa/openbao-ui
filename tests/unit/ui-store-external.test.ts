@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Runs only against databases you point it at, e.g.
-// UI_STORE_TEST_URLS="postgres://u:p@localhost/db mongodb://localhost/db" pnpm test
+// UI_STORE_TEST_URLS="postgres://u:p@localhost/db mysql://u:p@localhost/db" pnpm test
 const urls = (process.env.UI_STORE_TEST_URLS ?? "").split(/\s+/).filter(Boolean);
 
 afterEach(() => {
