@@ -10,7 +10,7 @@ docker run -d --init --name openbao-ui \
   -p 127.0.0.1:3000:3000 \
   -e OPENBAO_ADDR=https://openbao.internal:8200 \
   -v openbao-ui-data:/data \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 `OPENBAO_ADDR` is required. Without it the container prints `set OPENBAO_ADDR to the OpenBao API address` and exits with code 2.
@@ -55,7 +55,7 @@ docker run -d --init --read-only --tmpfs /tmp \
   -e OPENBAO_ADDR=https://openbao.internal:8200 \
   -v openbao-ui-data:/data \
   -p 127.0.0.1:3000:3000 \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 ## OpenBao with a private CA
@@ -69,7 +69,7 @@ docker run -d --init \
   -v /path/to/ca.pem:/etc/ssl/openbao-ca.pem:ro \
   -v openbao-ui-data:/data \
   -p 127.0.0.1:3000:3000 \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 ## OpenBao in high availability

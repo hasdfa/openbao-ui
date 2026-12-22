@@ -9,7 +9,7 @@ description: What is inside ghcr.io/hasdfa/openbao-ui, how it starts OpenBao and
 docker run -d --init --name openbao-ui \
   -p 127.0.0.1:3000:3000 \
   -v openbao-data:/bao/file \
-  ghcr.io/hasdfa/openbao-ui:latest
+  ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 Run it with `--init`, or `init: true` in Compose. The container holds two long-running processes, and an init process as PID 1 forwards signals and reaps children.

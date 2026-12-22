@@ -22,7 +22,7 @@ docker run -d --init --name openbao-ui \
   -p 127.0.0.1:3000:3000 \
   -e OPENBAO_ADDR=https://openbao.internal:8200 \
   -v openbao-ui-data:/data \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 Open <http://localhost:3000> and sign in.
@@ -36,7 +36,7 @@ docker run -d --init --name openbao-ui --network openbao \
   -p 127.0.0.1:3000:3000 \
   -e OPENBAO_ADDR=http://<your-openbao-container>:8200 \
   -v openbao-ui-data:/data \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 ## Docker Compose
@@ -50,7 +50,7 @@ services:
     # ... your existing OpenBao service: command, config, volumes
 
   openbao-ui:
-    image: ghcr.io/hasdfa/openbao-ui-standalone:latest
+    image: ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
     init: true
     restart: unless-stopped
     read_only: true
@@ -87,7 +87,7 @@ services:
       BAO_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
 
   openbao-ui:
-    image: ghcr.io/hasdfa/openbao-ui-standalone:latest
+    image: ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
     init: true
     ports:
       - "127.0.0.1:3000:3000"
@@ -137,7 +137,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: openbao-ui
-          image: ghcr.io/hasdfa/openbao-ui-standalone:latest
+          image: ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
           ports:
             - name: http
               containerPort: 3000

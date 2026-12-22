@@ -16,7 +16,7 @@ docker run -d --init --name openbao-ui \
   --read-only --tmpfs /tmp \
   -p 127.0.0.1:3000:3000 \
   -v openbao-data:/bao/file \
-  ghcr.io/hasdfa/openbao-ui:latest
+  ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 What the flags do:
@@ -84,7 +84,7 @@ For a throwaway instance on your own machine:
 docker run --rm --init -p 127.0.0.1:3000:3000 \
   -e BAO_DEV=1 \
   -e BAO_DEV_ROOT_TOKEN_ID=local-dev-token \
-  ghcr.io/hasdfa/openbao-ui:latest
+  ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 Sign in with the token you set. Dev mode keeps nothing when the container stops.

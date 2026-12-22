@@ -7,9 +7,7 @@ By default the UI keeps its settings in a SQLite file, `ui.db`. Set `UI_DB_URL` 
 
 This covers the UI's own data only: friendly names, login branding, role templates and records of access roles and project credentials. Your secrets stay in OpenBao. `UI_DB_URL` does not change where OpenBao stores anything.
 
-:::note
-`UI_DB_URL` was added after release 0.1.0. It is in `latest` and other images built from `main`.
-:::
+Available since UI version 0.2.0.
 
 ## When to use it
 
@@ -36,7 +34,7 @@ docker run -d --init --name openbao-ui \
   -p 127.0.0.1:3000:3000 \
   -e OPENBAO_ADDR=https://openbao.internal:8200 \
   -e UI_DB_URL='postgres://openbao_ui:<password>@db.internal:5432/openbao_ui?sslmode=verify-full' \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 The URL contains a password. In Kubernetes, take it from a Secret.

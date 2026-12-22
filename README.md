@@ -20,7 +20,7 @@ Try it with a throwaway OpenBao. Nothing is saved.
 ```bash
 docker run --rm --init -p 127.0.0.1:3000:3000 \
   -e BAO_DEV=1 -e BAO_DEV_ROOT_TOKEN_ID=local-dev-token \
-  ghcr.io/hasdfa/openbao-ui:latest
+  ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 Open <http://localhost:3000> and sign in with the token `local-dev-token`.
@@ -30,7 +30,7 @@ Keep your data by mounting a volume. On first start the login page walks you thr
 ```bash
 docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 \
   -v openbao-data:/bao/file \
-  ghcr.io/hasdfa/openbao-ui:latest
+  ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 Next to an OpenBao you already run:
@@ -39,7 +39,7 @@ Next to an OpenBao you already run:
 docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 \
   -e OPENBAO_ADDR=https://openbao.internal:8200 \
   -v openbao-ui-data:/data \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 ## Where to read more

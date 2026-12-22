@@ -9,7 +9,7 @@ Each combined image embeds one OpenBao version. Its tags name that version, and 
 
 | Tag | Embedded OpenBao | UI | Moves? |
 | --- | --- | --- | --- |
-| `0.1.0-openbao-2.7.3` | 2.7.3 | Release `v0.1.0` | Never |
+| `0.2.0-openbao-2.7.3` | 2.7.3 | Release `v0.2.0` | Never |
 | `2.7.3`, `2.7`, `2` | 2.7.3 | The last `main` build that published it | Yes |
 | `latest` | From the last `main` build that published it | That build | Yes |
 | `sha-<12 characters>` | The commit's pinned version | That commit | Only on a rebuild of that commit |
@@ -20,7 +20,7 @@ The general forms are `<ui version>-openbao-<openbao version>`, `<openbao versio
 
 | Tag | UI | Moves? |
 | --- | --- | --- |
-| `0.1.0` | Release `v0.1.0` | Never |
+| `0.2.0` | Release `v0.2.0` | Never |
 | `latest` | The last `main` build | Yes |
 | `sha-<12 characters>` | That commit | Only on a rebuild of that commit |
 
@@ -33,8 +33,8 @@ Pin a release tag in production: `<ui>-openbao-<version>` for the combined image
 For the exact same bytes every time, pin a digest:
 
 ```bash
-docker pull ghcr.io/hasdfa/openbao-ui:0.1.0-openbao-2.7.3
-docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/hasdfa/openbao-ui:0.1.0-openbao-2.7.3
+docker pull ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 Know what the moving tags do before you rely on them:
@@ -42,10 +42,6 @@ Know what the moving tags do before you rely on them:
 - The OpenBao-only tags (`2.7.3`, `2.7`, `2`) follow `main`. A UI change can land under a tag you already deployed.
 - `latest` follows `main` too. Between the weekly sync publishing a new OpenBao version and its pin being merged, a push to `main` can move `latest` and the shared rolling tags back to the pinned version.
 - `sha-<commit>` names a source commit. A rerun of the build rebuilds it, so the digest can change.
-
-:::note[Release 0.1.0 is older than parts of this site]
-Raw mode, the audit log size cap and the UI database export were added after `v0.1.0`. Until the next release, they are in `latest`, the OpenBao-version tags and `sha-<commit>` tags only. The examples on this site use `latest` for that reason. See [Upgrade](/openbao-ui/operations/upgrade/#features-newer-than-release-010).
-:::
 
 ## Platform
 
@@ -56,7 +52,7 @@ Both images are published for `linux/amd64`. For other architectures, [build fro
 The image carries labels:
 
 ```bash
-docker inspect --format '{{index .Config.Labels "org.openbao.version"}}' ghcr.io/hasdfa/openbao-ui:latest
+docker inspect --format '{{index .Config.Labels "org.openbao.version"}}' ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 `org.opencontainers.image.revision` holds the source commit. The UI's About page under Settings shows the same commit.

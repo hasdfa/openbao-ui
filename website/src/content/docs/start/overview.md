@@ -68,4 +68,4 @@ There are two Docker images. `ghcr.io/hasdfa/openbao-ui` contains OpenBao and th
 
 ## Status
 
-The project is young and changes often. The current UI version is 0.1.0. Pin an exact image tag in production; [Image tags and versions](/openbao-ui/reference/image-tags/) shows which ones never move.
+The project is young and changes often. The current UI version is 0.2.0. Pin an exact image tag in production; [Image tags and versions](/openbao-ui/reference/image-tags/) shows which ones never move.

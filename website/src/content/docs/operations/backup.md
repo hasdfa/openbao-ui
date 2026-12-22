@@ -16,9 +16,7 @@ If you use an [external database](/openbao-ui/self-hosting/external-database/), 
 
 ## Back up the UI database
 
-:::note
-The export route was added after release 0.1.0. It is in `latest` and other images built from `main`. On `0.1.0`, stop the container and copy the `ui.db` file from the volume.
-:::
+The export route is available since UI version 0.2.0. On `0.1.0`, stop the container and copy the `ui.db` file from the volume.
 
 `POST /ui2/api/ui-db/export` returns one consistent copy of the SQLite file, safe to take while the UI is in use.
 

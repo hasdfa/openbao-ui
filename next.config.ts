@@ -1,9 +1,12 @@
 import type { NextConfig } from "next";
 
 import { BASE_PATH } from "./lib/base-path";
+import { version } from "./package.json";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Shown on the About page.
+  env: { NEXT_PUBLIC_UI_VERSION: version },
   // pg is external by default; mysql2 is not.
   serverExternalPackages: ["mysql2"],
   basePath: BASE_PATH,

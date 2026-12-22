@@ -26,7 +26,7 @@ export default function AboutPage() {
           <dt className="text-muted-foreground">Seal type</dt>
           <dd className="font-mono">{seal.data?.type ?? "…"}</dd>
           <dt className="text-muted-foreground">UI</dt>
-          <dd className="font-mono">openbao-ui 0.1.0</dd>
+          <dd className="font-mono">openbao-ui {process.env.NEXT_PUBLIC_UI_VERSION}</dd>
           {revision && /^[0-9a-f]{7,40}$/i.test(revision) ? (
             <>
               <dt className="text-muted-foreground">Build</dt>
