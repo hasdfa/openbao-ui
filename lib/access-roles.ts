@@ -5,6 +5,7 @@ import { API_BASE } from "@/lib/base-path";
 
 import {
   buildAccessPolicy,
+  supportsListFilter,
   type AccessLevel,
   type AccessScope,
   type EnvTarget,
@@ -12,6 +13,7 @@ import {
 import { baoFetch, BaoError, readApiJson } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
 import type { AccessRole, EnvSelector } from "@/lib/schemas/access-role";
+import type { SealStatus } from "@/lib/system";
 
 export type { AccessRole, EnvSelector } from "@/lib/schemas/access-role";
 
@@ -26,11 +28,12 @@ export function resolveEnvs(env: EnvSelector): EnvTarget[] {
 }
 
 /** Preview the policy a role would generate (pure; for the builder + display). */
-export function previewPolicy(role: AccessRole): string {
+export function previewPolicy(role: AccessRole, listRoots: boolean): string {
   const scope: AccessScope = {
     envs: resolveEnvs(role.env),
     level: role.level,
     paths: role.paths,
+    listRoots,
   };
   return buildAccessPolicy(scope);
 }
@@ -80,11 +83,22 @@ export function useApplyAccessRole() {
   const save = useSaveAccessRoles();
   return useMutation({
     meta: { success: "Access role applied", silentError: true },
-    mutationFn: async (vars: { role: AccessRole }) => {
+    // Fail offline instead of pausing: a paused grant would apply on reconnect, unseen.
+    networkMode: "always",
+    // `listRoots` lets a caller that showed a preview write exactly that policy.
+    mutationFn: async (vars: { role: AccessRole; listRoots?: boolean }) => {
       const { role } = vars;
       const envs = resolveEnvs(role.env);
       if (envs.length === 0) throw new Error("No environments matched this selection");
-      const policy = buildAccessPolicy({ envs, level: role.level, paths: role.paths });
+      // A failed version lookup aborts Sync rather than silently dropping discovery.
+      // Env folders never get the root list, so they don't need the version.
+      let listRoots = vars.listRoots ?? false;
+      if (vars.listRoots === undefined && envs.some((e) => e.envPath === undefined)) {
+        const seal = await baoFetch<SealStatus | null>({ path: "sys/seal-status", namespace });
+        if (!seal) throw new Error("Could not read the OpenBao version; try again");
+        listRoots = supportsListFilter(seal.version);
+      }
+      const policy = buildAccessPolicy({ envs, level: role.level, paths: role.paths, listRoots });
 
       // Only overwrite a policy this UI manages. A grant named `default`,
       // `admin` or after any hand-written policy would silently replace it.
