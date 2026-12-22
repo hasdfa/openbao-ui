@@ -30,8 +30,8 @@ export async function GET(req: NextRequest) {
   if (scopeParam && !isScope(scopeParam)) {
     return NextResponse.json({ errors: ["invalid scope"] }, { status: 400 });
   }
-  return metadataResponse(() => {
-    const labels = listLabels(namespace, scopeParam as LabelScope | undefined);
+  return metadataResponse(async () => {
+    const labels = await listLabels(namespace, scopeParam as LabelScope | undefined);
     return { labels };
   });
 }
@@ -69,8 +69,8 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ errors: ["label fields must be strings or null"] }, { status: 400 });
   }
 
-  return metadataResponse(() => {
-    const label = upsertLabel({
+  return metadataResponse(async () => {
+    const label = await upsertLabel({
       namespace,
       scope,
       ref,

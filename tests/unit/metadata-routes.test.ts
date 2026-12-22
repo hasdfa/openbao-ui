@@ -8,7 +8,14 @@ vi.mock("@/lib/openbao", async (importOriginal) => ({
   openbao: { lookupSelf: mocks.lookup, capabilitiesSelf: mocks.capabilities },
 }));
 vi.mock("@/lib/ui-admin", () => ({ requireOperator: mocks.operator }));
-vi.mock("@/lib/db", () => ({ getConfig: mocks.read, listLabels: mocks.read, setConfig: mocks.write, upsertLabel: mocks.write }));
+vi.mock("@/lib/db", () => ({
+  getConfig: mocks.read, listLabels: mocks.read, setConfig: mocks.write, upsertLabel: mocks.write,
+  updateConfig: async (key: string, update: (current: unknown) => unknown) => {
+    const next = update(await mocks.read(key));
+    mocks.write(key, next);
+    return next;
+  },
+}));
 
 import { OpenBaoRequestError } from "@/lib/openbao";
 import * as labels from "@/app/api/labels/route";
