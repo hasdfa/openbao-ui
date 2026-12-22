@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig, setConfig } from "@/lib/db";
+import { getConfig, setConfig } from "@/lib/ui-store";
 import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
 import { isRoleTemplate } from "@/lib/metadata-validation";
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  return metadataResponse(() => ({ templates: getConfig<RoleTemplate[]>(key(ns)) ?? DEFAULT_ROLE_TEMPLATES }));
+  return metadataResponse(async () => ({ templates: (await getConfig<RoleTemplate[]>(key(ns))) ?? DEFAULT_ROLE_TEMPLATES }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -59,8 +59,8 @@ export async function PUT(req: NextRequest) {
       { status: 400 },
     );
   }
-  return metadataResponse(() => {
-    setConfig(key(ns), body.templates);
+  return metadataResponse(async () => {
+    await setConfig(key(ns), body.templates);
     return { templates: body.templates };
   });
 }

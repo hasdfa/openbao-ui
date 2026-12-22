@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig, setConfig } from "@/lib/db";
+import { getConfig, setConfig } from "@/lib/ui-store";
 import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
 import { projectCredentials } from "@/lib/metadata-validation";
@@ -27,8 +27,8 @@ export async function GET(req: NextRequest) {
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  return metadataResponse(() => {
-    const creds = projectCredentials(getConfig(key(ns)) ?? []);
+  return metadataResponse(async () => {
+    const creds = projectCredentials((await getConfig(key(ns))) ?? []);
     if (!creds) throw new Error("Unreadable project credential list");
     return { creds };
   });
@@ -51,8 +51,8 @@ export async function PUT(req: NextRequest) {
   if (!creds) {
     return NextResponse.json({ errors: ["invalid project credential definition"] }, { status: 400 });
   }
-  return metadataResponse(() => {
-    setConfig(key(ns), creds);
+  return metadataResponse(async () => {
+    await setConfig(key(ns), creds);
     return { creds };
   });
 }

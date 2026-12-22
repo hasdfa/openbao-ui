@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig, setConfig } from "@/lib/db";
+import { getConfig, setConfig } from "@/lib/ui-store";
 import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
 import { isJsonObject, readJsonObject } from "@/lib/request-body";
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  return metadataResponse(() => ({ onboarding: getConfig<Onboarding>(key(ns)) ?? {} }));
+  return metadataResponse(async () => ({ onboarding: (await getConfig<Onboarding>(key(ns))) ?? {} }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -50,14 +50,14 @@ export async function PUT(req: NextRequest) {
       (steps !== undefined && (!isJsonObject(steps) || !Object.values(steps).every((v) => typeof v === "boolean")))) {
     return NextResponse.json({ errors: ["invalid onboarding progress"] }, { status: 400 });
   }
-  return metadataResponse(() => {
-    const current = getConfig<Onboarding>(key(ns)) ?? {};
+  return metadataResponse(async () => {
+    const current = (await getConfig<Onboarding>(key(ns))) ?? {};
     const merged = {
       ...current,
       ...(dismissed !== undefined ? { dismissed } : {}),
       steps: { ...current.steps, ...steps },
     };
-    setConfig(key(ns), merged);
+    await setConfig(key(ns), merged);
     return { onboarding: merged };
   });
 }

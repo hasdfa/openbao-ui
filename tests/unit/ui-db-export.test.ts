@@ -50,6 +50,15 @@ describe("ui.db export", () => {
     expect(JSON.parse(row.json)).toEqual({ name: "kept" });
   });
 
+  it("answers 409 when the UI stores its data in an external database", async () => {
+    vi.stubEnv("UI_DB_URL", "postgres://example/ui");
+    try {
+      expect((await post({ "x-vault-token": "backup-token" })).status).toBe(409);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("uses the session cookie from the same site", async () => {
     mocks.token.mockResolvedValue("session-token");
     expect((await post({ "sec-fetch-site": "same-origin" })).status).toBe(200);

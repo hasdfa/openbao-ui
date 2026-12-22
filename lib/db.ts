@@ -296,7 +296,7 @@ export function exportDatabase(): Buffer {
   }
 }
 
-const clean = (v: unknown): string | null => {
+export const clean = (v: unknown): string | null => {
   if (typeof v !== "string") return null;
   const t = v.trim();
   return t.length ? t : null;

@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(), set: vi.fn(), getAll: vi.fn(),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: mocks.get, set: mocks.set, getAll: mocks.getAll }) }));
-vi.mock("@/lib/db", () => ({ getConfig: mocks.config }));
+vi.mock("@/lib/ui-store", () => ({ getConfig: mocks.config }));
 vi.mock("@/lib/openbao", async (original) => ({
   ...await original<typeof import("@/lib/openbao")>(),
   openbao: { oidcAuthURL: mocks.start, oidcCallback: mocks.callback },

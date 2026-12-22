@@ -4,6 +4,8 @@ import { BASE_PATH } from "./lib/base-path";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // pg and mongodb are external by default; mysql2 is not.
+  serverExternalPackages: ["mysql2"],
   basePath: BASE_PATH,
   // OpenBao's stock UI canonicalizes to a trailing slash (`/ui` -> 307 -> `/ui/`).
   // Next's default trailing-slash redirect does the opposite (`/ui/` -> 308 ->

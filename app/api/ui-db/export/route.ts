@@ -2,6 +2,7 @@ import { exportDatabase } from "@/lib/db";
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { openbao, OpenBaoRequestError } from "@/lib/openbao";
 import { getToken } from "@/lib/session";
+import { externalStoreUrl } from "@/lib/ui-store";
 
 // Whoever may take a Raft snapshot (every secret, encrypted) may also copy the UI
 // metadata, so a backup job needs no extra grant.
@@ -40,6 +41,10 @@ export async function POST(req: Request) {
       return deny(403, "forbidden");
     }
     return deny(502, "could not check permission");
+  }
+
+  if (externalStoreUrl()) {
+    return deny(409, "UI_DB_URL is set: back up that database with its own tools");
   }
 
   let body: Buffer;

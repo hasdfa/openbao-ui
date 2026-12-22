@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig, setConfig } from "@/lib/db";
+import { getConfig, setConfig } from "@/lib/ui-store";
 import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
 import { isAccessRole } from "@/lib/metadata-validation";
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  return metadataResponse(() => ({ roles: getConfig<unknown[]>(key(ns)) ?? [] }));
+  return metadataResponse(async () => ({ roles: (await getConfig<unknown[]>(key(ns))) ?? [] }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -52,8 +52,8 @@ export async function PUT(req: NextRequest) {
   if (!Array.isArray(body.roles) || !body.roles.every(isAccessRole)) {
     return NextResponse.json({ errors: ["expected an array of access role definitions"] }, { status: 400 });
   }
-  return metadataResponse(() => {
-    setConfig(key(ns), body.roles);
+  return metadataResponse(async () => {
+    await setConfig(key(ns), body.roles);
     return { roles: body.roles };
   });
 }

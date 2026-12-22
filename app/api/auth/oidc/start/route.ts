@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { API_BASE } from "@/lib/base-path";
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig } from "@/lib/db";
+import { getConfig } from "@/lib/ui-store";
 import { loginNamespace } from "@/lib/login-namespace";
 import {
   resolveOidcStartRole,
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
   }
   let spec: OidcDomainRoles | undefined;
   try {
-    spec = getConfig<{ oidcDomainRoles?: OidcDomainRoles }>("ui")?.oidcDomainRoles;
+    spec = (await getConfig<{ oidcDomainRoles?: OidcDomainRoles }>("ui"))?.oidcDomainRoles;
   } catch {
     return NextResponse.json({ error: "UI sign-in settings unavailable" }, { status: 503 });
   }

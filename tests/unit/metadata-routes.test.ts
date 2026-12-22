@@ -8,7 +8,7 @@ vi.mock("@/lib/openbao", async (importOriginal) => ({
   openbao: { lookupSelf: mocks.lookup, capabilitiesSelf: mocks.capabilities },
 }));
 vi.mock("@/lib/ui-admin", () => ({ requireOperator: mocks.operator }));
-vi.mock("@/lib/db", () => ({ getConfig: mocks.read, listLabels: mocks.read, setConfig: mocks.write, upsertLabel: mocks.write }));
+vi.mock("@/lib/ui-store", () => ({ getConfig: mocks.read, listLabels: mocks.read, setConfig: mocks.write, upsertLabel: mocks.write }));
 
 import { OpenBaoRequestError } from "@/lib/openbao";
 import * as labels from "@/app/api/labels/route";

@@ -342,6 +342,31 @@ docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 \
   Mount a volume there. OpenBao's data stays on your server.
 - This image runs in **raw mode** by default; see below.
 
+### External database instead of `ui.db`
+
+To run the UI without a writable volume, set `UI_DB_URL` to a PostgreSQL,
+MySQL/MariaDB or MongoDB database. The UI then keeps its settings there and
+never opens `ui.db`:
+
+```bash
+docker run -d --init --name openbao-ui -p 127.0.0.1:3000:3000 --read-only \
+  -e OPENBAO_ADDR=https://openbao.internal:8200 \
+  -e UI_DB_URL='postgres://openbao_ui:<password>@db.internal:5432/openbao_ui?sslmode=require' \
+  ghcr.io/hasdfa/openbao-ui-standalone:<version>
+```
+
+- Schemes: `postgres://` or `postgresql://`, `mysql://` or `mariadb://`, and
+  `mongodb://` or `mongodb+srv://`. Driver options go in the URL query string.
+  For MongoDB, name the database in the path.
+- On first use the UI creates two tables (or collections), `openbao_ui_labels` and
+  `openbao_ui_config`, so its user needs the right to create them. It can share a
+  database with other applications.
+- Nothing is copied from an existing `ui.db`. Back the database up with its own
+  tools: `POST /ui2/api/ui-db/export` answers 409 while `UI_DB_URL` is set.
+- If the database is unreachable, settings pages report that UI storage is
+  unavailable and the UI retries on the next request. Browsing and editing
+  secrets keeps working.
+
 ### Raw and managed mode
 
 `OPENBAO_UI_INVASIVE_MODE` decides how much of its own structure the UI lays
