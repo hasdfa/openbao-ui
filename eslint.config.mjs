@@ -4,7 +4,7 @@ import next from "eslint-config-next";
 // typescript + sensible ignores), so we consume it directly — no FlatCompat.
 const eslintConfig = [
   ...next,
-  { ignores: [".next/**", "node_modules/**"] },
+  { ignores: [".next/**", "node_modules/**", "website/**"] },
   {
     // Next 16 turns on the new React-Compiler-era react-hooks advisories. Our
     // intentional, idiomatic patterns (hydrating from localStorage on mount,

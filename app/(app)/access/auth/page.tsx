@@ -22,6 +22,7 @@ import { useTransport } from "@/lib/transport-context";
 import { oidcCallbackUrl, useUiConfig } from "@/lib/ui-config";
 import {
   AuthMount,
+  authType,
   useApproleRoleId,
   useApproleRoles,
   useApproleRole,
@@ -174,6 +175,7 @@ export default function AuthMethodsPage() {
 }
 
 function MethodConfig({ method }: { method: AuthMount }) {
+  const type = authType(method.type);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
       <div>
@@ -188,14 +190,14 @@ function MethodConfig({ method }: { method: AuthMount }) {
       </div>
 
       {/* type-specific config leads (the common task) */}
-      {method.type === "userpass" ? (
+      {type === "userpass" ? (
         <UserpassConfig mount={method.path} />
-      ) : method.type === "approle" ? (
+      ) : type === "approle" ? (
         <ApproleConfig mount={method.path} />
-      ) : method.type === "ldap" ? (
+      ) : type === "ldap" ? (
         <LdapConfigPane mount={method.path} />
-      ) : FIELD_SPECS[method.type] ? (
-        <GenericConfig mount={method.path} spec={FIELD_SPECS[method.type]} />
+      ) : FIELD_SPECS[type] ? (
+        <GenericConfig mount={method.path} spec={FIELD_SPECS[type]} />
       ) : (
         <p className="text-sm text-muted-foreground">
           A dedicated configuration UI for <span className="font-mono">{method.type}</span> is on the

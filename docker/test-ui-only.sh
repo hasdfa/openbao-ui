@@ -37,6 +37,6 @@ start_ui() {
 
 # The image defaults to raw mode; the full smoke suite needs managed.
 start_ui
-E2E_TOKEN="$token" E2E_INVASIVE_MODE=raw pnpm e2e e2e/raw-mode.spec.ts
+E2E_TOKEN="$token" E2E_INVASIVE_MODE=raw pnpm e2e e2e/raw-mode.spec.ts e2e/child-namespace.spec.ts
 start_ui -e OPENBAO_UI_INVASIVE_MODE=managed
 E2E_TOKEN="$token" E2E_TRANSPORT=compatibility pnpm e2e e2e/smoke.spec.ts

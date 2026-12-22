@@ -1,9 +1,9 @@
 "use client";
 
 import { ChevronLeft, GitCompare, Plus } from "lucide-react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 
 import {
@@ -44,7 +44,9 @@ import {
 import { labelKey, useLabels } from "@/lib/labels";
 import { useNamespace } from "@/lib/namespace";
 import { cn } from "@/lib/utils";
+import { secretsHref } from "@/lib/secrets-href";
 import { allows, usePathCaps } from "@/lib/acl";
+import { useTransport } from "@/lib/transport-context";
 import { useUnsavedGuard } from "@/lib/unsaved";
 
 const join = (...parts: string[]) =>
@@ -62,6 +64,15 @@ function listingOf(there: CrossEnv[string] | undefined): ValueColumn["listing"] 
   return secrets > KV_FOLDER_VALUES_LIMIT ? "too-many" : "ok";
 }
 
+/**
+ * A raw-mode `?secret=` without empty segments: `/a//b/` is `a/b`, `/` is none.
+ * One with a `.` or `..` segment is none too: fetch would resolve it to another path.
+ */
+const plainPath = (p: string | null) => {
+  const segs = p?.split("/").filter(Boolean) ?? [];
+  return segs.length && !segs.some((s) => s === "." || s === "..") ? segs.join("/") : null;
+};
+
 export function KvBrowser({
   mount,
   segments,
@@ -70,12 +81,32 @@ export function KvBrowser({
   segments: string[];
 }) {
   const { namespace } = useNamespace();
+  const { raw } = useTransport();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  // Only on a confirmed mount: a failed lookup splits the URL at the wrong place,
+  // so a raw `?secret=` there could list and write in a sibling engine.
+  const known = !!useMounts().data?.[`${mount}/`];
+  const open = raw && known ? plainPath(searchParams.get("secret")) : null;
+  // Raw mode lists the open secret's own folder, so the breadcrumb, the list and
+  // New secret always name the same place (a shared link, a nested create).
+  const folderSegs = open ? open.split("/").slice(0, -1) : segments;
+  const moveTo =
+    open && folderSegs.join("/") !== segments.join("/")
+      ? `${secretsHref(mount, ...folderSegs)}?${new URLSearchParams({ secret: open })}`
+      : null;
+  // Only the address bar follows; the right folder is already listed. Runs once per
+  // target, so a path Next omits from params (`__PAGE__`) cannot loop.
+  React.useEffect(() => {
+    if (moveTo) router.replace(moveTo);
+  }, [moveTo, router]);
   return (
     <ScopedKvBrowser
-      key={`${namespace}:${mount}:${segments.join("/")}`}
+      key={`${namespace}:${mount}:${folderSegs.join("/")}`}
       namespace={namespace}
       mount={mount}
-      segments={segments}
+      segments={folderSegs}
+      rawOpen={raw && known ? open : undefined}
     />
   );
 }
@@ -84,12 +115,18 @@ function ScopedKvBrowser({
   namespace,
   mount,
   segments,
+  rawOpen,
 }: {
   namespace: string;
   mount: string;
   segments: string[];
+  /** Raw mode on a confirmed mount: the normalized `?secret=`. Undefined otherwise,
+   *  where `?secret=` works as in managed mode (a mount missing from the list too). */
+  rawOpen?: string | null;
 }) {
   const fullPath = segments.join("/");
+  const { raw } = useTransport();
+  const qc = useQueryClient();
 
   // The URL path is normally a folder. But a deep link (or pasted URL) can point
   // straight at a secret (leaf), where listing it as a folder 404s. Detect that
@@ -97,8 +134,11 @@ function ScopedKvBrowser({
   // deep links to a secret "just work" instead of showing an error.
   const probe = useKvList(mount, fullPath);
   const searchParams = useSearchParams();
+  const plain = rawOpen !== undefined;
+  const open = plain ? rawOpen : searchParams.get("secret");
   // `?folder` (e.g. "Add" for a project) means the folder even when a secret has its name.
-  const asFolder = searchParams.has("folder");
+  // So does a raw `?secret=`: the path is its parent folder, whatever else exists there.
+  const asFolder = searchParams.has("folder") || (plain && rawOpen !== null);
   const looksLikeLeaf =
     !asFolder &&
     segments.length > 0 &&
@@ -123,7 +163,7 @@ function ScopedKvBrowser({
   // closes it. History API, not a route change: the folder listing must not
   // reload on every click. A path-style deep link to a leaf still auto-selects.
   const [autoLeaf, setAutoLeaf] = React.useState<string | null>(null);
-  const selected = searchParams.get("secret") ?? autoLeaf;
+  const selected = open ?? autoLeaf;
   const setSelected = React.useCallback((p: string | null) => {
     setAutoLeaf(null);
     const url = new URL(window.location.href);
@@ -159,9 +199,10 @@ function ScopedKvBrowser({
   const mounts = useMounts();
   const { data: labels } = useLabels();
 
+  // Raw mode reads no other mount as an environment: no strip, side-by-side or compare.
   const envs = React.useMemo<EnvOption[]>(
     () =>
-      Object.entries(mounts.data ?? {})
+      raw ? [] : Object.entries(mounts.data ?? {})
         .filter(([, v]) => v.type === "kv" || v.type === "generic")
         .map(([p, v]) => {
           const m = p.replace(/\/$/, "");
@@ -175,7 +216,7 @@ function ScopedKvBrowser({
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [mounts.data, labels],
+    [raw, mounts.data, labels],
   );
   const otherEnvs = React.useMemo(
     () => envs.filter((e) => e.mount !== mount),
@@ -190,10 +231,11 @@ function ScopedKvBrowser({
   // query. Deliberately scoped to this environment rather than useProjects():
   // listing every mount to surface projects absent from here would cost one
   // LIST per environment for a switcher most people use within one env.
-  const rootList = useKvList(mount, "");
+  // Raw mode has no projects; the folder's own query key adds no request.
+  const rootList = useKvList(mount, raw ? listSegs.join("/") : "");
   const projects = React.useMemo<ProjectOption[]>(
     () =>
-      (rootList.data ?? [])
+      raw ? [] : (rootList.data ?? [])
         .filter((k) => k.endsWith("/"))
         .map((k) => {
           const project = k.replace(/\/$/, "");
@@ -206,7 +248,7 @@ function ScopedKvBrowser({
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [rootList.data, labels],
+    [raw, rootList.data, labels],
   );
 
   const keys = React.useMemo(() => (missing ? [] : list.data ?? []), [missing, list.data]);
@@ -338,6 +380,7 @@ function ScopedKvBrowser({
           projects={projects}
           presence={presence}
           queryFor={queryFor}
+          secret={plain ? selected ?? undefined : undefined}
           actions={
             canCreate ? (
               <Button size="sm" onClick={() => setCreating(true)}>
@@ -467,9 +510,16 @@ function ScopedKvBrowser({
           onClose={() => setCreating(false)}
           onCreated={(p) => {
             setCreating(false);
-            list.refetch();
-            // An empty folder's own 404 is cached apart from `list`, its parent's listing.
-            probe.refetch();
+            if (plain && p.split("/").slice(0, -1).join("/") !== folder) {
+              // A nested name lands in another folder, which raw mode lists next, and may
+              // add folders above it. Cancel first: an in-flight LIST would land stale.
+              const listings = { queryKey: ["kv-list", namespace, mount] };
+              void qc.cancelQueries(listings).then(() => qc.invalidateQueries(listings));
+            } else {
+              list.refetch();
+              // An empty folder's own 404 is cached apart from `list`, its parent's listing.
+              probe.refetch();
+            }
             // Opening the new secret swaps the table for the list beside it,
             // which drops staged edits: ask first, and stay if the answer is no.
             guard(() => setSelected(p));
@@ -547,6 +597,7 @@ function CreateSecretDialog({
   onCreated: (path: string) => void;
 }) {
   const { namespace } = useNamespace();
+  const { raw } = useTransport();
   const v2 = useKvIsV2(mount);
   const [name, setName] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -594,6 +645,11 @@ function CreateSecretDialog({
           setError(null);
           if (!name.trim()) {
             setError("Name is required");
+            return;
+          }
+          // The URL would resolve them to another path, so raw mode could not open the secret.
+          if (raw && name.trim().split("/").some((s) => s === "." || s === "..")) {
+            setError("Path segments cannot be . or ..");
             return;
           }
           create.mutate();

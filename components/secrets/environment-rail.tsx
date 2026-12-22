@@ -24,13 +24,13 @@ const iconBtn =
 
 export function EnvironmentRail({
   envs,
-  canManage,
+  canDisable,
   onCreate,
   onEdit,
   onDelete,
 }: {
   envs: EnvironmentItem[];
-  canManage: boolean;
+  canDisable: (mount: string) => boolean;
   onCreate: () => void;
   onEdit: (path: string) => void;
   onDelete: (path: string) => void;
@@ -44,11 +44,10 @@ export function EnvironmentRail({
             KV mounts. Projects are folders inside them.
           </p>
         </div>
-        {canManage ? (
-          <Button size="sm" onClick={onCreate}>
-            <Plus /> New environment
-          </Button>
-        ) : null}
+        {/* Always offered: no summary of the ACL can say whether the token may create some mount; the dialog checks the typed path. */}
+        <Button size="sm" onClick={onCreate}>
+          <Plus /> New environment
+        </Button>
       </div>
       {envs.length === 0 ? (
         <p className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">
@@ -97,7 +96,7 @@ export function EnvironmentRail({
               >
                 <Pencil />
               </Button>
-              {canManage ? (
+              {canDisable(env.mount) ? (
                 <Button
                   type="button"
                   variant="ghost"

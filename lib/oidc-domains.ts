@@ -6,21 +6,13 @@
  * only a server-side hint for which role to request before Google redirects.
  */
 
+import type { OidcDomainRoles } from "@/lib/schemas/ui-settings";
+
+export type { OidcDomainRoles };
+
 export const DEFAULT_POLICY = "default";
 
-export type OidcDomainRoute = {
-  domain: string;
-  role: string;
-};
-
-export type OidcDomainRoles = {
-  /** Existing mappings without a namespace apply to root. */
-  namespace?: string;
-  mount: string;
-  roles: OidcDomainRoute[];
-  /** Unrestricted catch-all OIDC role name. Unknown emails use this. */
-  fallbackRole?: string;
-};
+export type OidcDomainRoute = OidcDomainRoles["roles"][number];
 
 export type DomainRoleRow = {
   domain: string;

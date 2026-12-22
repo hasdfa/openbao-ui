@@ -1,0 +1,43 @@
+/* The app's forest-green palette (app/globals.css), mapped onto Starlight's tokens. */
+:root {
+  --sl-color-accent-low: #12352c;
+  --sl-color-accent: #3f8a74;
+  --sl-color-accent-high: #a9e3d0;
+  --sl-color-white: #ffffff;
+  --sl-color-gray-1: #eef3f1;
+  --sl-color-gray-2: #c3ccd0;
+  --sl-color-gray-3: #8d9aa3;
+  --sl-color-gray-4: #556470;
+  --sl-color-gray-5: #2c3d4b;
+  --sl-color-gray-6: #152838;
+  --sl-color-black: #091a28;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #e3f1eb;
+  --sl-color-accent: #336d5c;
+  --sl-color-accent-high: #1c4136;
+  --sl-color-white: #091a28;
+  --sl-color-gray-1: #152838;
+  --sl-color-gray-2: #2c3d4b;
+  --sl-color-gray-3: #556470;
+  --sl-color-gray-4: #8d9aa3;
+  --sl-color-gray-5: #c3ccd0;
+  --sl-color-gray-6: #eef3f1;
+  --sl-color-gray-7: #f6f9f8;
+  --sl-color-black: #ffffff;
+}
+
+/* Screenshots are light UI on a light page: a hairline keeps their edges visible. */
+.sl-markdown-content img {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+}
+
+/* Reference tables: keep a variable or route name in the first column on one line. */
+.sl-markdown-content table {
+  font-size: var(--sl-text-sm);
+}
+.sl-markdown-content td:first-child code {
+  white-space: nowrap;
+}

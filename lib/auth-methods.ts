@@ -12,6 +12,9 @@ export type AuthMount = {
   accessor?: string;
 };
 
+// In a child namespace OpenBao reports the built-in token method as ns_token.
+export const authType = (type: string) => (type === "ns_token" ? "token" : type);
+
 // ---------------------------------------------------------------------------
 // Auth method mounts (sys/auth)
 // ---------------------------------------------------------------------------
