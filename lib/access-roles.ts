@@ -12,21 +12,10 @@ import {
 } from "@/lib/access-policy";
 import { baoFetch, BaoError, readApiJson } from "@/lib/bao-client";
 import { useNamespace } from "@/lib/namespace";
+import type { AccessRole, EnvSelector } from "@/lib/schemas/access-role";
 import type { SealStatus } from "@/lib/system";
 
-// How a scoped role selects its environments — explicit multi-select of mounts,
-// or env folders within a single mount.
-export type EnvSelector =
-  | { kind: "mounts"; mounts: string[] } // explicit KV mounts (no trailing slash)
-  | { kind: "folders"; mount: string; folders: string[] }; // single-mount: env folders
-
-export type AccessRole = {
-  name: string; // also the policy + identity group name
-  description?: string;
-  level: AccessLevel;
-  env: EnvSelector;
-  paths: string[]; // env-relative secret paths this role may access
-};
+export type { AccessRole, EnvSelector } from "@/lib/schemas/access-role";
 
 const stripSlash = (s: string) => s.replace(/^\/+|\/+$/g, "");
 

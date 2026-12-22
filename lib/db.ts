@@ -1,22 +1,35 @@
 /**
- * Embedded SQLite store for UI-only metadata that OpenBao does not model.
+ * The UI's own store for metadata that OpenBao does not model.
  *
  * This is the BFF's small stateful layer. It holds NON-SECRET presentation and
  * configuration data — friendly "nicer naming" labels for namespaces / mounts /
  * paths, and UI config (branding, login customization). Secrets, identity and
  * all real authorization stay native to OpenBao.
  *
- * Server-only: imported exclusively by route handlers (Node runtime). The file
- * lives on the same writable volume as OpenBao's storage (default
- * /bao/file/ui.db); override with UI_DB_PATH (":memory:" is honored for tests).
- *
- * Uses Node's built-in `node:sqlite` (no native dependency, no extra image
- * layers). Available unflagged on the Node 22 the runtime image ships.
+ * Server-only: imported exclusively by route handlers (Node runtime). By default
+ * it is a SQLite file on the same writable volume as OpenBao's storage (default
+ * /bao/file/ui.db; override with UI_DB_PATH, ":memory:" is honored for tests),
+ * through Node's built-in `node:sqlite` (no native dependency). Set UI_DB_URL to
+ * a PostgreSQL or MySQL/MariaDB URL to keep it there instead, with no writable
+ * filesystem. Queries go through Kysely; the schema is lib/migrations.
  */
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+
+import {
+  Kysely,
+  MysqlDialect,
+  PostgresDialect,
+  sql,
+  SqliteDialect,
+  type SqliteDatabase,
+} from "kysely";
+import { Migrator } from "kysely/migration";
+
+import { migrations } from "@/lib/migrations";
+import { rowId } from "@/lib/migrations/helpers";
 
 export type LabelScope = "workspace" | "environment" | "project";
 
@@ -32,14 +45,56 @@ export type Label = {
   updated_at: number;
 };
 
+/** Table types for Kysely. */
+type Database = {
+  openbao_ui_labels: Label & { id: string };
+  openbao_ui_config: { id: string; key: string; json: string; updated_at: number };
+};
+
+type Store = {
+  db: Kysely<Database>;
+  dialect: "sqlite" | "postgres" | "mysql";
+};
+
+export function externalStoreUrl(): string | null {
+  return process.env.UI_DB_URL?.trim() || null;
+}
+
 function dbPath(): string {
   return process.env.UI_DB_PATH ?? "/bao/file/ui.db";
 }
 
-let _db: DatabaseSync | null = null;
+let _store: Promise<Store> | null = null;
 
-function db(): DatabaseSync {
-  if (_db) return _db;
+function store(): Promise<Store> {
+  // Forget a failed open so the next request retries instead of failing forever.
+  _store ??= openStore().catch((err) => {
+    _store = null;
+    throw err;
+  });
+  return _store;
+}
+
+async function openStore(): Promise<Store> {
+  const url = externalStoreUrl();
+  const s = url ? await openExternal(url) : openSqlite();
+  try {
+    const { error } = await new Migrator({
+      db: s.db,
+      provider: { getMigrations: async () => migrations },
+      migrationTableName: "openbao_ui_migrations",
+      migrationLockTableName: "openbao_ui_migrations_lock",
+    }).migrateToLatest();
+    if (error) throw error;
+    return s;
+  } catch (err) {
+    // Close what we opened: every retry would otherwise leak a pool or file handle.
+    await s.db.destroy().catch(() => {});
+    throw err;
+  }
+}
+
+function openSqlite(): Store {
   const path = dbPath();
   if (path !== ":memory:") {
     try {
@@ -53,18 +108,77 @@ function db(): DatabaseSync {
     "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
   );
   try {
-    migrate(d, path);
+    upgradeLegacyStore(d, path);
+    backupBeforeKyselyMigrations(d, path);
   } catch (err) {
-    // _db is only assigned on success, so without this an open handle leaks on
-    // every request that retries after a failed migration.
     d.close();
     throw err;
   }
-  _db = d;
-  return d;
+  return { db: new Kysely<Database>({ dialect: new SqliteDialect({ database: sqliteDatabase(d) }) }), dialect: "sqlite" };
 }
 
-/** Current on-disk schema. Bump whenever migrate() gains a step. */
+/** Kysely's SQLite driver is written for better-sqlite3; node:sqlite differs in two names. */
+function sqliteDatabase(d: DatabaseSync): SqliteDatabase {
+  return {
+    close: () => d.close(),
+    get inTransaction() {
+      return d.isTransaction;
+    },
+    prepare(query) {
+      const stmt = d.prepare(query);
+      const args = (p: ReadonlyArray<unknown>) => p as SQLInputValue[];
+      return {
+        reader: stmt.columns().length > 0,
+        all: (p) => stmt.all(...args(p)),
+        run: (p) => stmt.run(...args(p)),
+        iterate: (p) => stmt.iterate(...args(p)),
+      };
+    },
+  };
+}
+
+async function openExternal(url: string): Promise<Store> {
+  const scheme = url.slice(0, url.indexOf(":")).toLowerCase();
+  if (scheme === "postgres" || scheme === "postgresql") {
+    const { Pool } = await import("pg");
+    return { db: new Kysely<Database>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: url, max: 5 }) }) }), dialect: "postgres" };
+  }
+  if (scheme === "mysql" || scheme === "mariadb") {
+    const { createPool } = await import("mysql2");
+    const pool = createPool({ uri: url.replace(/^mariadb:/i, "mysql:"), connectionLimit: 5 });
+    return { db: new Kysely<Database>({ dialect: new MysqlDialect({ pool }) }), dialect: "mysql" };
+  }
+  // Never echo the URL: it usually carries a password.
+  throw new Error(`UI_DB_URL: unsupported scheme "${scheme}" (use postgres or mysql)`);
+}
+
+/**
+ * Snapshot a SQLite store before Kysely migrations change it. Exactly one backup
+ * per target migration, for the same reason as backupBeforeMigration below.
+ */
+function backupBeforeKyselyMigrations(d: DatabaseSync, path: string) {
+  if (path === ":memory:" || isFreshDatabase(d)) return;
+  const applied = new Set(
+    hasTable(d, "openbao_ui_migrations")
+      ? (d.prepare("SELECT name FROM openbao_ui_migrations").all() as { name: string }[]).map((r) => r.name)
+      : [],
+  );
+  const pending = Object.keys(migrations).sort().filter((name) => !applied.has(name));
+  if (pending.length === 0) return;
+  const dest = `${path}.pre-${pending.at(-1)}.bak`;
+  const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
+  d.prepare("VACUUM INTO ?").run(tmp);
+  renameSync(tmp, dest);
+}
+
+function hasTable(d: DatabaseSync, name: string): boolean {
+  return d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+}
+
+/**
+ * The last schema version kept in PRAGMA user_version, before Kysely migrations.
+ * Frozen: new schema changes go to lib/migrations.
+ */
 const SCHEMA_VERSION = 2;
 
 function userVersion(d: DatabaseSync): number {
@@ -80,39 +194,19 @@ function setUserVersion(d: DatabaseSync, v: number) {
   d.exec(`PRAGMA user_version = ${v}`);
 }
 
-function ensureSchema(d: DatabaseSync) {
-  d.exec(`
-    CREATE TABLE IF NOT EXISTS labels (
-      namespace   TEXT NOT NULL,
-      scope       TEXT NOT NULL,
-      ref         TEXT NOT NULL,
-      label       TEXT,
-      description TEXT,
-      color       TEXT,
-      env_group   TEXT,
-      updated_at  INTEGER NOT NULL,
-      PRIMARY KEY (namespace, scope, ref)
-    );
-    CREATE TABLE IF NOT EXISTS config (
-      key        TEXT PRIMARY KEY,
-      json       TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
-  `);
-}
-
 /**
  * A brand-new store has no tables yet. Probed through sqlite_master rather than
  * the filesystem: opening the connection and setting journal_mode = WAL has
  * already created the file by the time we get here.
  */
 function isFreshDatabase(d: DatabaseSync): boolean {
-  const row = d
-    .prepare(
-      "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('labels', 'config')",
-    )
-    .get() as { n: number };
+  const row = d.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get() as { n: number };
   return row.n === 0;
+}
+
+/** Tables from before Kysely migrations: `labels` and `config`. */
+function hasLegacyTables(d: DatabaseSync): boolean {
+  return hasTable(d, "labels") || hasTable(d, "config");
 }
 
 /**
@@ -210,29 +304,29 @@ function renameCredentialKeys(d: DatabaseSync) {
 }
 
 /**
- * Bring the store up to SCHEMA_VERSION. Called once per connection from db().
+ * Bring a store from before Kysely migrations up to v2, the shape migration
+ * 0002 adopts. Called once per connection from openSqlite().
  *
  * The version lives in PRAGMA user_version — a header field, so there is no meta
  * table to bootstrap, and it rolls back with the surrounding transaction. v1 is
- * implicit: the default 0 *with the tables already present*. A brand-new file is
- * 0 with no tables and goes straight to SCHEMA_VERSION with no rename pass and
- * no .bak left behind.
+ * implicit: the default 0 *with the legacy tables present*. Any other store is
+ * stamped v2 with no rename pass and no .bak left behind.
  *
- * Nothing in here may call db(), getConfig() or setConfig(): _db is not assigned
- * until migrate() returns, so a helper call would open a SECOND connection that
+ * Nothing in here may call store(), getConfig() or setConfig(): the store is not
+ * ready until this returns, so a helper call would open a SECOND connection that
  * blocks on our own write lock.
  */
-function migrate(d: DatabaseSync, path: string) {
+function upgradeLegacyStore(d: DatabaseSync, path: string) {
   if (userVersion(d) >= SCHEMA_VERSION) return;
-
-  const fresh = isFreshDatabase(d);
+  if (!hasLegacyTables(d)) {
+    setUserVersion(d, SCHEMA_VERSION);
+    return;
+  }
 
   // VACUUM INTO cannot run inside a transaction, so the snapshot is taken before
   // BEGIN. Nothing destructive has happened yet, so a crash in the gap only
   // leaves a backup the next attempt supersedes. Skipped for :memory: (no file)
-  // and for fresh stores (nothing to lose, and a .bak per clean install is noise).
-  const backup =
-    fresh || path === ":memory:" ? null : backupBeforeMigration(d, path, SCHEMA_VERSION);
+  const backup = path === ":memory:" ? null : backupBeforeMigration(d, path, SCHEMA_VERSION);
 
   // BEGIN IMMEDIATE, not a bare BEGIN: a deferred transaction takes a read lock
   // first, and the read->write upgrade can return SQLITE_BUSY *immediately*
@@ -247,11 +341,8 @@ function migrate(d: DatabaseSync, path: string) {
       d.exec("COMMIT");
       return;
     }
-    ensureSchema(d);
-    if (!fresh) {
-      renameApplicationScope(d);
-      renameCredentialKeys(d);
-    }
+    renameApplicationScope(d);
+    renameCredentialKeys(d);
     setUserVersion(d, SCHEMA_VERSION);
     d.exec("COMMIT");
   } catch (err) {
@@ -273,23 +364,25 @@ function migrate(d: DatabaseSync, path: string) {
   }
 }
 
-/** Test-only: close and forget the connection so a fresh UI_DB_PATH is picked up. */
-export function __closeDb() {
-  if (_db) {
-    _db.close();
-    _db = null;
-  }
+/** Test-only: close and forget the connection so a fresh UI_DB_PATH / UI_DB_URL is picked up. */
+export async function __closeDb() {
+  const pending = _store;
+  _store = null;
+  await (await pending?.catch(() => null))?.db.destroy();
 }
 
 /**
- * Write one consistent copy of the store (WAL folded in) for a backup and return
- * its bytes. VACUUM INTO refuses an existing file, so it writes into a fresh temp dir.
+ * Write one consistent copy of a SQLite store (WAL folded in) for a backup and
+ * return its bytes. VACUUM INTO refuses an existing file, so it writes into a
+ * fresh temp dir.
  */
-export function exportDatabase(): Buffer {
+export async function exportDatabase(): Promise<Buffer> {
+  const { db, dialect } = await store();
+  if (dialect !== "sqlite") throw new Error("only a SQLite store can be exported");
   const dir = mkdtempSync(join(tmpdir(), "ui-db-export-"));
   try {
     const file = join(dir, "ui.db");
-    db().prepare("VACUUM INTO ?").run(file);
+    await sql`VACUUM INTO ${file}`.execute(db);
     return readFileSync(file);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -304,19 +397,22 @@ const clean = (v: unknown): string | null => {
 
 // --- labels ---------------------------------------------------------------
 
-/** All labels for a namespace, optionally narrowed to one scope. */
-export function listLabels(namespace: string, scope?: LabelScope): Label[] {
-  const rows = scope
-    ? db()
-        .prepare(
-          "SELECT * FROM labels WHERE namespace = ? AND scope = ? ORDER BY ref",
-        )
-        .all(namespace, scope)
-    : db()
-        .prepare("SELECT * FROM labels WHERE namespace = ? ORDER BY scope, ref")
-        .all(namespace);
-  return rows as unknown as Label[];
+/** All labels for a namespace, optionally narrowed to one scope, ordered by scope then ref. */
+export async function listLabels(namespace: string, scope?: LabelScope): Promise<Label[]> {
+  const { db } = await store();
+  let query = db
+    .selectFrom("openbao_ui_labels")
+    .select(["namespace", "scope", "ref", "label", "description", "color", "env_group", "updated_at"])
+    .where("namespace", "=", namespace);
+  if (scope) query = query.where("scope", "=", scope);
+  const rows = await query.execute();
+  // Sorted here, not in SQL: collations differ between databases. pg returns BIGINT as a string.
+  return rows
+    .map((r) => ({ ...r, updated_at: Number(r.updated_at) }))
+    .sort((a, b) => (a.scope === b.scope ? compare(a.ref, b.ref) : compare(a.scope, b.scope)));
 }
+
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export type LabelInput = {
   namespace: string;
@@ -333,51 +429,71 @@ export type LabelInput = {
  * so "clear all fields + save" is how a user resets to the native name.
  * Returns the stored row, or null when it was cleared.
  */
-export function upsertLabel(input: LabelInput): Label | null {
+export async function upsertLabel(input: LabelInput): Promise<Label | null> {
+  const { db, dialect } = await store();
   const { namespace, scope, ref } = input;
+  const id = rowId(namespace, scope, ref);
   const label = clean(input.label);
   const description = clean(input.description);
   const color = clean(input.color);
   const env_group = clean(input.env_group);
 
   if (!label && !description && !color && !env_group) {
-    db()
-      .prepare("DELETE FROM labels WHERE namespace = ? AND scope = ? AND ref = ?")
-      .run(namespace, scope, ref);
+    await db.deleteFrom("openbao_ui_labels").where("id", "=", id).execute();
     return null;
   }
 
-  const updated_at = Date.now();
-  db()
-    .prepare(
-      `INSERT INTO labels (namespace, scope, ref, label, description, color, env_group, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(namespace, scope, ref) DO UPDATE SET
-         label = excluded.label,
-         description = excluded.description,
-         color = excluded.color,
-         env_group = excluded.env_group,
-         updated_at = excluded.updated_at`,
-    )
-    .run(namespace, scope, ref, label, description, color, env_group, updated_at);
-
-  return { namespace, scope, ref, label, description, color, env_group, updated_at };
+  const row: Label = { namespace, scope, ref, label, description, color, env_group, updated_at: Date.now() };
+  const set = { label, description, color, env_group, updated_at: row.updated_at };
+  const insert = db.insertInto("openbao_ui_labels").values({ id, ...row });
+  await (dialect === "mysql"
+    ? insert.onDuplicateKeyUpdate(set)
+    : insert.onConflict((oc) => oc.column("id").doUpdateSet(set))
+  ).execute();
+  return row;
 }
 
 // --- config ---------------------------------------------------------------
 
-export function getConfig<T = unknown>(key: string): T | null {
-  const row = db().prepare("SELECT json FROM config WHERE key = ?").get(key) as
-    | { json: string }
-    | undefined;
+export async function getConfig<T = unknown>(key: string): Promise<T | null> {
+  const { db } = await store();
+  const row = await db.selectFrom("openbao_ui_config").select("json").where("id", "=", rowId(key)).executeTakeFirst();
   return row ? (JSON.parse(row.json) as T) : null;
 }
 
-export function setConfig(key: string, value: unknown): void {
-  db()
-    .prepare(
-      `INSERT INTO config (key, json, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`,
-    )
-    .run(key, JSON.stringify(value), Date.now());
+export async function setConfig(key: string, value: unknown): Promise<void> {
+  const { db, dialect } = await store();
+  const set = { json: JSON.stringify(value), updated_at: Date.now() };
+  const insert = db.insertInto("openbao_ui_config").values({ id: rowId(key), key, ...set });
+  await (dialect === "mysql"
+    ? insert.onDuplicateKeyUpdate(set)
+    : insert.onConflict((oc) => oc.column("id").doUpdateSet(set))
+  ).execute();
+}
+
+/**
+ * Read, change and write one config row atomically, so two concurrent patches
+ * (two operators saving settings at once) queue instead of overwriting each other.
+ */
+export async function updateConfig<T>(key: string, update: (current: T | null) => T): Promise<T> {
+  const { db, dialect } = await store();
+  const id = rowId(key);
+  // Make sure the row exists so it can be locked. A "null" placeholder reads as
+  // absent. Committed on its own: inside the transaction, InnoDB's shared lock on
+  // a duplicate key deadlocks two patches that both upgrade it with FOR UPDATE.
+  const placeholder = db.insertInto("openbao_ui_config").values({ id, key, json: "null", updated_at: 0 });
+  await (dialect === "mysql" ? placeholder.ignore() : placeholder.onConflict((oc) => oc.column("id").doNothing())).execute();
+  return db.transaction().execute(async (tx) => {
+    // SQLite has no FOR UPDATE; its single connection already runs transactions one at a time.
+    let read = tx.selectFrom("openbao_ui_config").select("json").where("id", "=", id);
+    if (dialect !== "sqlite") read = read.forUpdate();
+    const { json } = await read.executeTakeFirstOrThrow();
+    const next = update(JSON.parse(json) as T | null);
+    await tx
+      .updateTable("openbao_ui_config")
+      .set({ json: JSON.stringify(next), updated_at: Date.now() })
+      .where("id", "=", id)
+      .execute();
+    return next;
+  });
 }

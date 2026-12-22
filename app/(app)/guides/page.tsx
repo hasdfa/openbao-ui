@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNamespace } from "@/lib/namespace";
 import { cliEnvironment, buildAppRoleSetup, buildSnippets, type GuideAuth } from "@/lib/guides";
-import { useMounts } from "@/lib/kv";
+import { useKvIsV2, useMounts } from "@/lib/kv";
 import { labelKey, useLabels } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +26,7 @@ export default function GuidesPage() {
   const { raw } = useTransport();
   const [issuing, setIssuing] = React.useState(false);
 
-  // "Environments" are the KV engines you can read secrets from.
+  // "Environments" are the KV engines you can read secrets from; raw mode names each by its path.
   const envs = Object.entries(mounts ?? {})
     .filter(([, v]) => v.type === "kv" || v.type === "generic")
     .map(([p]) => p.replace(/\/$/, ""));
@@ -35,19 +35,14 @@ export default function GuidesPage() {
   const [path, setPath] = React.useState("app/config");
   const [auth, setAuth] = React.useState<GuideAuth>("token");
 
-  React.useEffect(() => {
-    if (!mount && envs.length) setMount(envs[0]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mounts]);
+  const selected = envs.includes(mount) ? mount : envs[0] ?? "secret";
+  const v2 = useKvIsV2(selected) !== false;
 
   const { namespace } = useNamespace();
   const addr = useIntegrationOrigin();
-  const snippets = React.useMemo(
-    () => addr ? buildSnippets({ addr, mount: mount || "secret", path, auth, namespace }) : [],
-    [addr, mount, path, auth, namespace],
-  );
+  const snippets = addr ? buildSnippets({ addr, mount: selected, v2, path, auth, namespace }) : [];
 
-  const setup = `${cliEnvironment(addr ?? "", namespace)}\n\n${buildAppRoleSetup({ mount: mount || "secret", path })}`;
+  const setup = `${cliEnvironment(addr ?? "", namespace)}\n\n${buildAppRoleSetup({ mount: selected, v2, path })}`;
   const envName = (m: string) => labels?.[labelKey("environment", `${m}/`)]?.label || m;
 
   return (
@@ -58,7 +53,7 @@ export default function GuidesPage() {
             <BookOpen className="size-6" /> Integration guides
           </span>
         }
-        description="Copy-paste snippets to read this secret from your own app — wired to your environment, path, and auth method."
+        description={`Copy-paste snippets to read this secret from your own app — wired to your ${raw ? "KV engine" : "environment"}, path, and auth method.`}
         className="mb-6"
       />
 
@@ -69,7 +64,7 @@ export default function GuidesPage() {
       ) : envs.length === 0 ? (
         <EmptyState
           icon={BookOpen}
-          title="No environments yet"
+          title={raw ? "No KV engines yet" : "No environments yet"}
           description="Enable a KV secrets engine to get connection guides for it."
         />
       ) : (
@@ -77,16 +72,16 @@ export default function GuidesPage() {
           <div className="mb-6 flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-sm">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <FieldLabel htmlFor="guide-env">Environment</FieldLabel>
+                <FieldLabel htmlFor="guide-env">{raw ? "KV engine" : "Environment"}</FieldLabel>
                 <select
                   id="guide-env"
-                  value={mount}
+                  value={selected}
                   onChange={(e) => setMount(e.target.value)}
                   className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   {envs.map((m) => (
                     <option key={m} value={m}>
-                      {envName(m)} ({m})
+                      {raw ? m : `${envName(m)} (${m})`}
                     </option>
                   ))}
                 </select>

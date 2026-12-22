@@ -103,7 +103,11 @@ export function useEnableSecretEngine() {
           options: { version: vars.version ?? "2" },
         },
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["mounts", namespace] }),
+    // Managed: refresh in the background so the dialog records the new mount before its label write.
+    onSuccess: () => {
+      const refresh = qc.invalidateQueries({ queryKey: ["mounts", namespace] });
+      return raw ? refresh : undefined;
+    },
   });
 }
 
