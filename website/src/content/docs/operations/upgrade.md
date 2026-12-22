@@ -45,19 +45,17 @@ Keep the mount at `/bao/file` for the combined image and `/data` for the UI-only
 
 ## One-time changes
 
-### Features newer than release 0.1.0
+### From 0.1.0 to 0.2.0
 
-Release `0.1.0` was cut on 7 December 2026. Three things this site describes arrived after it:
-
-- [Raw mode](/openbao-ui/modes/managed-and-raw/) and `OPENBAO_UI_INVASIVE_MODE`
-- The [audit log size cap](/openbao-ui/operations/audit-log/) and `AUDIT_LOG_MAX_MB`
-- The [UI database export](/openbao-ui/operations/backup/) at `/ui2/api/ui-db/export`
-
-They are in every image built from `main`: `:latest`, the OpenBao-version tags, and `:sha-<commit>`. They are not in `0.1.0-openbao-2.7.3` or in `openbao-ui-standalone:0.1.0`.
+- **The UI database changes format.** On first use the UI moves the rows of `ui.db` into new tables and leaves a copy beside it, `ui.db.pre-0002_adopt_legacy_sqlite_tables.bak`. Version 0.1.0 cannot read the new file. To go back, stop the UI and restore that copy as `ui.db`.
+- **The UI-only image starts in raw mode.** See the next section before you upgrade.
+- **The combined image caps the audit log**, except under the Helm chart. Past 100 MB it moves `audit.log` to `audit.log.1` and replaces the older copy. If you must keep every entry, copy them off the volume or raise `AUDIT_LOG_MAX_MB`. See [Audit log](/openbao-ui/operations/audit-log/).
+- **Sync your access roles.** In 0.1.0, people with a scoped access role saw an empty project list. The fix is in the policy, so open Access, Team and select **Sync** on each role you made earlier. It needs OpenBao 2.4 or newer.
+- **Rotate project credentials once more.** In 0.1.0, rotating a credential left its older SecretIDs valid. A rotation in 0.2.0 destroys all of them, including those left behind earlier.
 
 ### The UI-only image now defaults to raw mode
 
-In `openbao-ui-standalone:0.1.0` the UI always behaved as managed. Newer builds default to raw.
+In `openbao-ui-standalone:0.1.0` the UI always behaved as managed. Version 0.2.0 defaults to raw.
 
 If you use projects, Team roles or project credentials with the UI-only image, set `OPENBAO_UI_INVASIVE_MODE=managed` before you upgrade. Nothing is deleted either way. In raw mode the policies, groups and AppRoles stay in OpenBao and their records stay in `ui.db`, so switching back restores those pages.
 

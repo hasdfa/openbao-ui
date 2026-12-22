@@ -13,9 +13,7 @@ Dev mode has no audit device.
 
 ## The size cap
 
-:::note
-The cap was added after release 0.1.0. It is in `latest` and other images built from `main`, and not in `0.1.0-openbao-2.7.3`.
-:::
+The cap is available since UI version 0.2.0.
 
 A full disk is dangerous for OpenBao. When the audit device cannot write, OpenBao refuses every request. So the image caps the log.
 
@@ -35,7 +33,7 @@ The entrypoint checks the file once a minute. When it reaches `AUDIT_LOG_MAX_MB`
 At most two files exist, so the log uses up to twice the cap. With the default, plan for 200 MB on the data volume.
 
 ```bash
-docker run -d --init -e AUDIT_LOG_MAX_MB=500 ... ghcr.io/hasdfa/openbao-ui:latest
+docker run -d --init -e AUDIT_LOG_MAX_MB=500 ... ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 For a sense of scale: in our [measurements](/openbao-ui/self-hosting/requirements/), one person loading about 110 pages produced 6.9 MB of audit log.
@@ -82,7 +80,7 @@ docker run -d --init \
   -v /var/log/openbao:/audit:ro \
   -v openbao-ui-data:/data \
   -p 127.0.0.1:3000:3000 \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 The UI's user, uid 10001 in the UI-only image, must be able to read the file.

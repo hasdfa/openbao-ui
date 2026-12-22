@@ -16,7 +16,7 @@ server:
   image:
     registry: ghcr.io
     repository: hasdfa/openbao-ui
-    tag: 0.1.0-openbao-2.7.3   # a release tag; see Image tags and versions
+    tag: 0.2.0-openbao-2.7.3   # a release tag; see Image tags and versions
   extraPorts:
     - name: ui
       containerPort: 3000

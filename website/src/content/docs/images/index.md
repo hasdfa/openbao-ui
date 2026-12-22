@@ -17,7 +17,7 @@ OpenBao UI ships as two images on GitHub Container Registry. Both are public and
 | Download size | about 218 MiB | about 73 MiB |
 | Size on disk | about 840 MB | about 310 MB |
 | Idle memory, measured | 68 MiB | 39 MiB |
-| Release tag | `<ui>-openbao-<openbao>`, such as `0.1.0-openbao-2.7.3` | `<ui>`, such as `0.1.0` |
+| Release tag | `<ui>-openbao-<openbao>`, such as `0.2.0-openbao-2.7.3` | `<ui>`, such as `0.2.0` |
 
 Memory figures come from [Requirements](/openbao-ui/self-hosting/requirements/).
 

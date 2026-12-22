@@ -10,7 +10,7 @@ Save this as `compose.yaml`.
 ```yaml
 services:
   openbao-ui:
-    image: ghcr.io/hasdfa/openbao-ui:latest
+    image: ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
     init: true
     restart: unless-stopped
     pids_limit: 256

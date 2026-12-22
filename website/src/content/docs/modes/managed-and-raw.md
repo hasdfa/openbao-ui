@@ -57,11 +57,11 @@ docker run -d --init \
   -e OPENBAO_UI_INVASIVE_MODE=managed \
   -v openbao-ui-data:/data \
   -p 127.0.0.1:3000:3000 \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 Switching deletes nothing. Going from managed to raw leaves the policies, groups and AppRoles in OpenBao and their records in `ui.db`. Going back to managed brings those pages back with the same content.
 
 :::caution[Upgrading an older UI-only deployment]
-Raw mode was added after release 0.1.0. The UI-only image `0.1.0` always behaves as `managed`. If you use projects, Team roles or project credentials there, set `OPENBAO_UI_INVASIVE_MODE=managed` before you upgrade.
+Raw mode was added in 0.2.0. The UI-only image `0.1.0` always behaves as `managed`. If you use projects, Team roles or project credentials there, set `OPENBAO_UI_INVASIVE_MODE=managed` before you upgrade.
 :::

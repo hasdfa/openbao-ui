@@ -112,6 +112,17 @@ Each script takes the image to test. CI runs all of them on every build.
 | `docker/test-audit-cap.sh <image>` | The audit log rotates at `AUDIT_LOG_MAX_MB` and OpenBao keeps auditing |
 | `docker/test-ui-only.sh <ui image> <openbao image>` | The UI-only image against a separate stock OpenBao |
 
+## Cut a release
+
+1. Set the new version in `package.json`. The About page reads it from there.
+2. Update the image tags in `README.md` and in this site. Search for the old version, and for `:latest`.
+3. Describe anything an operator must do in [Upgrade](/openbao-ui/operations/upgrade/#one-time-changes).
+4. Merge, and wait for CI on `main` to pass.
+5. Tag that commit `vX.Y.Z` and push the tag. The workflow tests the images and publishes them. Release tags are never overwritten, so check the commit first.
+6. When the images are out, create the GitHub release from the tag.
+
+[Image tags and versions](/openbao-ui/reference/image-tags/#a-ui-release) describes what the workflow publishes.
+
 ## UI components
 
 Components live in `components/ui/`. They come from [coss ui](https://coss.com/ui/docs), copy-paste components built on Base UI. The registry is configured in `components.json`, so you can add one with the shadcn CLI:

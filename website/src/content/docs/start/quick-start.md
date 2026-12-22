@@ -13,7 +13,7 @@ This starts OpenBao in dev mode with the UI in front of it. Nothing is saved. Wh
 docker run --rm --init -p 127.0.0.1:3000:3000 \
   -e BAO_DEV=1 \
   -e BAO_DEV_ROOT_TOKEN_ID=local-dev-token \
-  ghcr.io/hasdfa/openbao-ui:latest
+  ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 Open <http://localhost:3000>. You land on the sign-in page. Choose the Token method and enter `local-dev-token`.
@@ -28,7 +28,7 @@ Drop the dev variables and mount a volume at `/bao/file`. OpenBao then runs with
 docker run -d --init --name openbao-ui \
   -p 127.0.0.1:3000:3000 \
   -v openbao-data:/bao/file \
-  ghcr.io/hasdfa/openbao-ui:latest
+  ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 Open <http://localhost:3000/ui2/login>. On a fresh volume the page walks you through three steps:
@@ -52,12 +52,12 @@ docker run -d --init --name openbao-ui \
   -p 127.0.0.1:3000:3000 \
   -e OPENBAO_ADDR=https://openbao.internal:8200 \
   -v openbao-ui-data:/data \
-  ghcr.io/hasdfa/openbao-ui-standalone:latest
+  ghcr.io/hasdfa/openbao-ui-standalone:0.2.0
 ```
 
 Sign in with any token or auth method your OpenBao accepts. This image starts in [raw mode](/openbao-ui/modes/managed-and-raw/), so it creates nothing in OpenBao that you did not name yourself. More in [Next to an existing OpenBao](/openbao-ui/self-hosting/existing-openbao/).
 
-The commands on this site use the `latest` tag so they match what the pages describe. For production, [pin a tag that never moves](/openbao-ui/reference/image-tags/).
+The commands on this site use release tags, which never move. [Image tags and versions](/openbao-ui/reference/image-tags/) lists the others.
 
 ## Next steps
 

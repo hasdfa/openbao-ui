@@ -37,8 +37,8 @@ These names apply in [managed mode](/openbao-ui/modes/managed-and-raw/). In raw 
 
 ### Access
 
-- Team: members, role templates, and scoped access roles. You choose an environment group, a project and a level. The UI shows the exact policy before it saves it as an OpenBao policy and identity group.
-- Auth methods: enable and configure userpass, LDAP and AppRole. A wizard sets up Google sign-in over OIDC.
+- Team: members, role templates, and scoped access roles. Members appear under their login name, such as an LDAP user or an email, and you can search by it. You choose an environment group, a project and a level. The UI shows the exact policy before it saves it as an OpenBao policy and identity group. Someone with a scoped role sees only the projects it covers.
+- Auth methods: enable and configure userpass, LDAP and AppRole. Add and edit userpass users, and the roles of AppRole, JWT, OIDC, Kubernetes and certificate methods. A wizard sets up Google sign-in over OIDC.
 - Project credentials: AppRoles the UI creates and tracks for a project.
 - Identity entities and groups, policies, a capabilities tester, tokens, leases and MFA.
 
@@ -68,4 +68,4 @@ There are two Docker images. `ghcr.io/hasdfa/openbao-ui` contains OpenBao and th
 
 ## Status
 
-The project is young and changes often. The current UI version is 0.1.0. Pin an exact image tag in production; [Image tags and versions](/openbao-ui/reference/image-tags/) shows which ones never move.
+The project is young and changes often. The current UI version is 0.2.0. Pin an exact image tag in production; [Image tags and versions](/openbao-ui/reference/image-tags/) shows which ones never move.

@@ -25,7 +25,7 @@ docker run -d --init --name openbao-ui \
   -e BAO_SEAL_STATIC_KEY \
   -p 127.0.0.1:3000:3000 \
   -v openbao-data:/bao/file \
-  ghcr.io/hasdfa/openbao-ui:latest
+  ghcr.io/hasdfa/openbao-ui:0.2.0-openbao-2.7.3
 ```
 
 With Compose, put it in `.env` or your shell. The Compose file passes it through.
