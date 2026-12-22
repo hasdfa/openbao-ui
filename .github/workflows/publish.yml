@@ -339,7 +339,7 @@ jobs:
           IFS=',' read -ra tags <<< "$IMAGE_TAGS"
           for tag in "${tags[@]}"; do
             docker tag "$CANDIDATE_IMAGE" "$tag"
-            docker push "$tag"
+            .github/scripts/push-image.sh "$tag"
           done
 
       - name: Push the tested UI-only image
@@ -351,7 +351,7 @@ jobs:
           IFS=',' read -ra tags <<< "$UI_IMAGE_TAGS"
           for tag in "${tags[@]}"; do
             docker tag "$UI_CANDIDATE_IMAGE" "$tag"
-            docker push "$tag"
+            .github/scripts/push-image.sh "$tag"
           done
 
       - name: Container status on failure
