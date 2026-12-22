@@ -23,6 +23,7 @@ import { authType } from "@/lib/auth-methods";
 import { API_BASE, BASE_PATH } from "@/lib/base-path";
 import { useTransport } from "@/lib/transport-context";
 import { safeNext } from "@/lib/login-redirect";
+import type { UiConfig } from "@/lib/ui-config";
 
 
 const LOGIN_ENDPOINT = `${API_BASE}/auth/login`;
@@ -38,16 +39,6 @@ const METHODS = [
 
 type DiscoveredMethod = { path: string; type: string; description?: string };
 
-type Branding = {
-  title?: string;
-  subtitle?: string;
-  logoUrl?: string;
-  accent?: string;
-};
-type UiConfig = {
-  branding?: Branding;
-  defaultLoginMethod?: string;
-};
 
 const noSubscribe = () => () => {};
 function readNsCookie(): string {

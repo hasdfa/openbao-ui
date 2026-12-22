@@ -4,12 +4,9 @@
 // a member is just group membership. Plain module (no "use client") so the BFF
 // route and client code can both import it.
 
-export type RoleTemplate = {
-  name: string; // also the policy + group name
-  description: string;
-  color: string; // a LABEL_COLORS token (see components/label-editor)
-  policy: string; // ACL policy HCL
-};
+import type { RoleTemplate } from "@/lib/schemas/role-template";
+
+export type { RoleTemplate };
 
 export const DEFAULT_ROLE_TEMPLATES: RoleTemplate[] = [
   {
