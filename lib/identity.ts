@@ -3,12 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { baoFetch, BaoError } from "@/lib/bao-client";
+import type { MemberAlias } from "@/lib/members";
 import { useNamespace } from "@/lib/namespace";
 
 export type IdentityRef = { id: string; name: string };
 
 type ListWithInfo = {
-  data: { keys?: string[]; key_info?: Record<string, { name?: string }> };
+  // Entity lists also carry each entity's aliases in key_info.
+  data: { keys?: string[]; key_info?: Record<string, { name?: string; aliases?: MemberAlias[] }> };
 };
 
 function toRefs(res: ListWithInfo): IdentityRef[] {
@@ -23,16 +25,19 @@ function toRefs(res: ListWithInfo): IdentityRef[] {
 // Entities
 // ---------------------------------------------------------------------------
 
+export type MemberRef = IdentityRef & { aliases: MemberAlias[] };
+
 export function useEntities() {
   const { namespace } = useNamespace();
   return useQuery({
     queryKey: ["entities", namespace],
-    queryFn: async () => {
+    queryFn: async (): Promise<MemberRef[]> => {
       try {
         const res = await baoFetch<ListWithInfo>({ path: "identity/entity/id", namespace, list: true });
-        return toRefs(res);
+        const info = res.data?.key_info ?? {};
+        return toRefs(res).map((r) => ({ ...r, aliases: info[r.id]?.aliases ?? [] }));
       } catch (err) {
-        if (err instanceof BaoError && err.status === 404) return [] as IdentityRef[];
+        if (err instanceof BaoError && err.status === 404) return [];
         throw err;
       }
     },

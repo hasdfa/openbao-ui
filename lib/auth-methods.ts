@@ -95,15 +95,33 @@ export function useCreateUserpassUser(mount: string) {
   const qc = useQueryClient();
   const { namespace } = useNamespace();
   return useMutation({
-    meta: { success: "User added", silentError: true },
-    mutationFn: async (vars: { username: string; password: string; policies?: string[] }) =>
+    meta: { success: "User saved", silentError: true },
+    gcTime: 0, // the variables hold a password: drop them as soon as the dialog lets go
+    mutationFn: async (vars: { username: string; password?: string; policies?: string[] }) =>
       baoFetch({
         path: `auth/${m(mount)}/users/${vars.username}`,
         method: "POST",
         namespace,
-        body: { password: vars.password, token_policies: vars.policies ?? [] },
+        // userpass updates merge: an omitted password or policy list is kept.
+        body: { password: vars.password || undefined, token_policies: vars.policies },
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["userpass-users", namespace, m(mount)] }),
+  });
+}
+
+/** Read one user for the edit dialog (userpass writes merge, so the edit is
+ *  an upsert of the same path). */
+export function useUserpassUser(mount: string) {
+  const { namespace } = useNamespace();
+  return useMutation({
+    meta: { silentError: true }, // callers report: a toast on open, the dialog on save
+    mutationFn: async (username: string) => {
+      const res = await baoFetch<{ data: Record<string, unknown> }>({
+        path: `auth/${m(mount)}/users/${username}`,
+        namespace,
+      });
+      return res.data;
+    },
   });
 }
 
@@ -146,15 +164,32 @@ export function useCreateApproleRole(mount: string) {
   const qc = useQueryClient();
   const { namespace } = useNamespace();
   return useMutation({
-    meta: { success: "Role added", silentError: true },
+    meta: { success: "Role saved", silentError: true },
     mutationFn: async (vars: { name: string; policies?: string[]; ttl?: string }) =>
       baoFetch({
         path: `auth/${m(mount)}/role/${vars.name}`,
         method: "POST",
         namespace,
-        body: { token_policies: vars.policies ?? [], token_ttl: vars.ttl || undefined },
+        // approle updates merge: an omitted policy list is kept.
+        body: { token_policies: vars.policies, token_ttl: vars.ttl || undefined },
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["approle-roles", namespace, m(mount)] }),
+  });
+}
+
+/** Read one role for the edit dialog (approle writes merge, so the edit is an
+ *  upsert of the same path). */
+export function useApproleRole(mount: string) {
+  const { namespace } = useNamespace();
+  return useMutation({
+    meta: { silentError: true }, // callers report: a toast on open, the dialog on save
+    mutationFn: async (name: string) => {
+      const res = await baoFetch<{ data: Record<string, unknown> }>({
+        path: `auth/${m(mount)}/role/${name}`,
+        namespace,
+      });
+      return res.data;
+    },
   });
 }
 
@@ -330,6 +365,22 @@ export function useDeleteAuthRole(mount: string, base: string) {
       baoFetch({ path: `auth/${m(mount)}/${base}/${name}`, method: "DELETE", namespace }),
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["auth-roles", namespace, m(mount), base] }),
+  });
+}
+
+/** Read one role for the edit dialog (auth role writes merge — the edit is an
+ *  upsert of the same path). */
+export function useAuthRole(mount: string, base: string) {
+  const { namespace } = useNamespace();
+  return useMutation({
+    meta: { silentError: true }, // callers report: a toast on open, the dialog on save
+    mutationFn: async (name: string) => {
+      const res = await baoFetch<{ data: Record<string, unknown> }>({
+        path: `auth/${m(mount)}/${base}/${name}`,
+        namespace,
+      });
+      return res.data;
+    },
   });
 }
 

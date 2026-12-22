@@ -68,7 +68,7 @@ Both Dockerfiles default to that digest.
 
 ## How images are published
 
-Three things publish images. All of them build the app, test the candidate image, and push the image that passed.
+Three things publish images. All of them build the app, test the candidate image, and push the image that passed. If the registry rejects a push, the workflow tries again, up to four times in all, waiting 10, 20 and 30 seconds. Then the run fails.
 
 ### A push to `main`
 
