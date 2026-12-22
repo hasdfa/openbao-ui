@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { API_BASE } from "@/lib/base-path";
 import { readApiJson } from "@/lib/bao-client";
-import { type OidcDomainRoles } from "@/lib/oidc-domains";
+import type { UiSettings } from "@/lib/schemas/ui-settings";
 
 // Client access to UI configuration (/ui2/api/ui-config). Phase 1 wires the
 // plumbing; Phase 2 (login customization) populates branding / default method.
@@ -21,19 +21,10 @@ export function oidcCallbackUrl(publicUrl?: string): string {
   return `${origin}${API_BASE}/auth/oidc/callback`;
 }
 
-export type UiConfig = {
-  branding?: {
-    title?: string;
-    subtitle?: string;
-    logoUrl?: string;
-    accent?: string;
-  };
-  defaultLoginMethod?: string;
-  hideTokenLogin?: boolean;
-  loginMethodOrder?: string[];
-  /** Write-only from the Google wizard. GET strips the map and exposes
-   *  `oidcNeedsEmail` instead so the login page does not learn domain names. */
-  oidcDomainRoles?: OidcDomainRoles;
+/** The stored settings plus what the server derives. GET leaves out
+ *  `oidcDomainRoles` and answers `oidcNeedsEmail` instead, so the login page
+ *  does not learn domain names. */
+export type UiConfig = UiSettings & {
   /** Derived: login should collect work email before starting OIDC. */
   oidcNeedsEmail?: boolean;
   /** Read-only echo of the OPENBAO_UI_PUBLIC_URL env override, when set. Lets

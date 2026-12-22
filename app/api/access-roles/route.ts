@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { accessRoles, describeIssue } from "@/lib/config-store";
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig, setConfig } from "@/lib/db";
 import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
-import { isAccessRole } from "@/lib/metadata-validation";
 import { readJsonObject } from "@/lib/request-body";
 import { managedOnly } from "@/lib/transport";
 import { requireOperator } from "@/lib/ui-admin";
@@ -21,15 +20,13 @@ import { requireOperator } from "@/lib/ui-admin";
  */
 export const dynamic = "force-dynamic";
 
-const key = (ns: string) => `access-roles::${ns}`;
-
 export async function GET(req: NextRequest) {
   const unavailable = managedOnly();
   if (unavailable) return unavailable;
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  return metadataResponse(async () => ({ roles: (await getConfig<unknown[]>(key(ns))) ?? [] }));
+  return metadataResponse(async () => ({ roles: (await accessRoles.get(ns)) ?? [] }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -49,11 +46,12 @@ export async function PUT(req: NextRequest) {
   if (denied) return denied;
   const body = await readJsonObject(req, 2 * 1024 * 1024);
   if (body instanceof Response) return body;
-  if (!Array.isArray(body.roles) || !body.roles.every(isAccessRole)) {
-    return NextResponse.json({ errors: ["expected an array of access role definitions"] }, { status: 400 });
+  const parsed = accessRoles.schema.safeParse(body.roles);
+  if (!parsed.success) {
+    return NextResponse.json({ errors: [`invalid roles: ${describeIssue(parsed.error)}`] }, { status: 400 });
   }
   return metadataResponse(async () => {
-    await setConfig(key(ns), body.roles);
-    return { roles: body.roles };
+    await accessRoles.set(ns, parsed.data);
+    return { roles: parsed.data };
   });
 }

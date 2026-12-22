@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { describeIssue, onboardingProgress } from "@/lib/config-store";
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig, updateConfig } from "@/lib/db";
 import { authorizeMetadata } from "@/lib/metadata-auth";
 import { metadataResponse } from "@/lib/metadata-response";
 import { isJsonObject, readJsonObject } from "@/lib/request-body";
+import { onboarding } from "@/lib/schemas/onboarding";
 import { managedOnly } from "@/lib/transport";
 
 /**
@@ -18,17 +19,13 @@ import { managedOnly } from "@/lib/transport";
  */
 export const dynamic = "force-dynamic";
 
-const key = (ns: string) => `onboarding::${ns}`;
-
-type Onboarding = { dismissed?: boolean; steps?: Record<string, boolean> };
-
 export async function GET(req: NextRequest) {
   const unavailable = managedOnly();
   if (unavailable) return unavailable;
   const auth = await authorizeMetadata(req);
   if (auth.error) return auth.error;
   const { namespace: ns } = auth;
-  return metadataResponse(async () => ({ onboarding: (await getConfig<Onboarding>(key(ns))) ?? {} }));
+  return metadataResponse(async () => ({ onboarding: (await onboardingProgress.get(ns)) ?? {} }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -45,16 +42,18 @@ export async function PUT(req: NextRequest) {
   }
   const body = await readJsonObject(req, 16 * 1024);
   if (body instanceof Response) return body;
-  const { dismissed, steps } = body;
-  if ((dismissed !== undefined && typeof dismissed !== "boolean") ||
-      (steps !== undefined && (!isJsonObject(steps) || !Object.values(steps).every((v) => typeof v === "boolean")))) {
-    return NextResponse.json({ errors: ["invalid onboarding progress"] }, { status: 400 });
+  const patch = onboarding.safeParse(body);
+  if (!patch.success) {
+    return NextResponse.json(
+      { errors: [`invalid onboarding progress: ${describeIssue(patch.error)}`] },
+      { status: 400 },
+    );
   }
   return metadataResponse(async () => {
-    const merged = await updateConfig<Onboarding>(key(ns), (current) => ({
+    const merged = await onboardingProgress.update(ns, (current) => ({
       ...current,
-      ...(dismissed !== undefined ? { dismissed } : {}),
-      steps: { ...current?.steps, ...(steps as Onboarding["steps"]) },
+      ...patch.data,
+      steps: { ...(isJsonObject(current.steps) ? current.steps : {}), ...patch.data.steps },
     }));
     return { onboarding: merged };
   });

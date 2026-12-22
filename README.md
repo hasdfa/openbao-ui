@@ -75,6 +75,11 @@ through the proxy, proving the frontend ↔ backend wiring end to end.
 Config via env (see `.env.example`): `OPENBAO_ADDR`, `BAO_COOKIE_NAME`, and the
 optional `OPENBAO_UI_PUBLIC_URL` ([behind a reverse proxy](#behind-a-reverse-proxy)).
 
+**Changing stored settings and records:** their shapes are Zod schemas in
+`lib/schemas/`, one file each. `lib/config-store.ts` pairs a schema with its
+storage name (`configList("role-templates", roleTemplate)`) and validates every
+read and write. Changing the shape of records already saved needs a migration.
+
 **Changing the UI database schema:** add the next numbered file to
 `lib/migrations/`, list it in `index.ts` there, and update the table types in
 `lib/db.ts`. One migration serves SQLite, PostgreSQL and MySQL; branch on the
