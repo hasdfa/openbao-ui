@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("OPENBAO_UI_INVASIVE_MODE", "managed");
   mocks.token.mockResolvedValue("token");
+  mocks.read.mockResolvedValue(null);
   mocks.lookup.mockResolvedValue({ data: { namespace_path: "team/" } });
   mocks.capabilities.mockRejectedValue(new OpenBaoRequestError(403, ["denied"]));
   mocks.operator.mockImplementation(() => new Response(null, { status: 403 }));
@@ -118,6 +119,41 @@ describe("metadata route boundaries", () => {
       expect(response.status).toBe(503);
       expect(await response.json()).toEqual({ errors: [expect.any(String)] });
     }
+  });
+
+  it("answers 503 for unreadable stored lists instead of an empty one", async () => {
+    for (const [route, value] of [
+      [roles, [{ name: "r", level: "owner" }]],
+      [templates, [{ name: "missing-policy" }]],
+      [credentials, {}],
+    ] as const) {
+      mocks.read.mockResolvedValue(value);
+      expect((await route.GET(request())).status).toBe(503);
+    }
+  });
+
+  it("refuses to serve login settings whose sign-in rules are unreadable", async () => {
+    mocks.read.mockResolvedValue({ oidcDomainRoles: { mount: "oidc", roles: "none" } });
+    expect((await config.GET()).status).toBe(503);
+  });
+
+  it("keeps settings this version does not know, without exposing them", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    mocks.read.mockResolvedValue({ fromNewerVersion: { a: 1 }, hideTokenLogin: true });
+    const req = new NextRequest(request().url, { method: "PUT", body: JSON.stringify({ hideTokenLogin: false }) });
+    expect((await config.PUT(req)).status).toBe(200);
+    expect(mocks.write).toHaveBeenLastCalledWith("ui", { fromNewerVersion: { a: 1 }, hideTokenLogin: false });
+    expect(await (await config.GET()).json()).toEqual({ config: { hideTokenLogin: true } });
+  });
+
+  it("names the field that failed validation", async () => {
+    mocks.operator.mockResolvedValue(undefined);
+    const req = new NextRequest(request().url, {
+      method: "PUT", body: JSON.stringify({ oidcDomainRoles: { mount: "../x", roles: [] } }),
+    });
+    expect(await (await config.PUT(req)).json()).toEqual({
+      errors: ["invalid login settings: oidcDomainRoles.mount: is not a valid auth mount"],
+    });
   });
 
   it("reads only supported branding fields from existing public config", async () => {
