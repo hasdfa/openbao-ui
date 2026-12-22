@@ -1,4 +1,4 @@
-import { exportDatabase } from "@/lib/db";
+import { exportDatabase, externalStoreUrl } from "@/lib/db";
 import { isCrossSiteRequest } from "@/lib/csrf";
 import { openbao, OpenBaoRequestError } from "@/lib/openbao";
 import { getToken } from "@/lib/session";
@@ -42,9 +42,13 @@ export async function POST(req: Request) {
     return deny(502, "could not check permission");
   }
 
+  if (externalStoreUrl()) {
+    return deny(409, "UI_DB_URL is set: back up that database with its own tools");
+  }
+
   let body: Buffer;
   try {
-    body = exportDatabase();
+    body = await exportDatabase();
   } catch {
     return deny(503, "could not export the UI database");
   }

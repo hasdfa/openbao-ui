@@ -8,19 +8,9 @@ import { resolveEnvs, type EnvSelector } from "@/lib/access-roles";
 import { baoFetch, BaoError, readApiJson } from "@/lib/bao-client";
 import { safeAuthMount, safeBaoName } from "@/lib/oidc-domains";
 import { useNamespace } from "@/lib/namespace";
+import type { ProjectCredential } from "@/lib/schemas/project-credential";
 
-// A machine identity for a project: one AppRole per environment (isolated), each
-// bound to a scoped policy. The store keeps only this non-secret definition.
-export type ProjectCredential = {
-  project: string; // client name (also the role/policy prefix), e.g. "backend"
-  level: AccessLevel; // viewer = read-only, editor = read/write
-  env: EnvSelector;
-  mount: string; // approle auth mount (default "approle")
-  ttl?: string; // token_ttl, e.g. "1h"
-  paths: string[]; // env-relative secret paths this client may access
-  roles: { env: string; role: string; policy: string }[]; // materialized per env
-  createdAt: number;
-};
+export type { ProjectCredential } from "@/lib/schemas/project-credential";
 
 // Per-environment credentials returned for one-time reveal (never persisted).
 export type IssuedCred = {

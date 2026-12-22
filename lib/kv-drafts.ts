@@ -44,6 +44,8 @@ export function planWrites(input: {
   /** values[mount][path], as loaded now. */
   values: Record<string, Record<string, KvFolderValue>>;
   isV2: (mount: string) => boolean;
+  /** Raw mode: one engine, so a missing value is not "in any environment". */
+  raw?: boolean;
 }): { writes: KvFieldWrite[]; errors: PlanError[] } {
   const errors: PlanError[] = [];
   type Change = { mount: string; path: string; set: Map<string, unknown>; stale: boolean };
@@ -85,7 +87,10 @@ export function planWrites(input: {
       continue;
     }
     if (mounts.length === 0) {
-      errors.push({ path: n.path, message: `${name} has no value in any environment yet.` });
+      const message = input.raw
+        ? `${name} has no value yet.`
+        : `${name} has no value in any environment yet.`;
+      errors.push({ path: n.path, message });
       continue;
     }
     for (const mount of mounts) {

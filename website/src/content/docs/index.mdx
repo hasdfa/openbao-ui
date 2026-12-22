@@ -1,0 +1,60 @@
+---
+title: OpenBao UI
+description: A modern UI for OpenBao. Run it as one Docker image with OpenBao inside, or as a UI-only image next to the OpenBao you already have.
+template: splash
+hero:
+  tagline: A modern UI for OpenBao. Run it as one image with OpenBao inside, or next to the OpenBao you already have.
+  actions:
+    - text: Quick start
+      link: /openbao-ui/start/quick-start/
+      icon: right-arrow
+    - text: Choose an image
+      link: /openbao-ui/images/
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+![Granting a team read access to the payments project in staging and production. The policy is previewed before saving.](../../assets/screenshots/walkthrough.gif)
+
+OpenBao UI is a web interface for [OpenBao](https://openbao.org). OpenBao stays the source of truth. The UI adds friendly names on top of what OpenBao already has: an environment is a KV mount, a project is a folder across those mounts, and access is an ACL policy with an identity group.
+
+## Where to go
+
+<CardGrid>
+  <LinkCard
+    title="Try it in a minute"
+    description="One docker run command, a throwaway OpenBao, nothing to set up."
+    href="/openbao-ui/start/quick-start/"
+  />
+  <LinkCard
+    title="Run it for real"
+    description="Measured resource needs, then Docker, Compose or Kubernetes."
+    href="/openbao-ui/self-hosting/requirements/"
+  />
+  <LinkCard
+    title="I already run OpenBao"
+    description="Add the UI-only image next to it. Nothing in OpenBao changes."
+    href="/openbao-ui/self-hosting/existing-openbao/"
+  />
+  <LinkCard
+    title="Every setting"
+    description="All environment variables, with defaults and what they do."
+    href="/openbao-ui/reference/configuration/"
+  />
+</CardGrid>
+
+## Two images, two switches
+
+Most decisions come down to these four things.
+
+| Decision | Options | Read |
+| --- | --- | --- |
+| Which image | `openbao-ui` has OpenBao inside. `openbao-ui-standalone` is the UI alone. | [Choose an image](/openbao-ui/images/) |
+| Transport | `compatibility` also serves the OpenBao API and stock UI on the UI port. `hardened` serves only the UI. | [Transport](/openbao-ui/modes/transport/) |
+| Invasive mode | `managed` adds projects, roles and credentials the UI names for you. `raw` shows OpenBao as it is. | [Managed and raw mode](/openbao-ui/modes/managed-and-raw/) |
+| Unsealing | By hand with unseal keys, or by itself with a static key. | [Auto-unseal](/openbao-ui/operations/auto-unseal/) |
+
+## For AI agents
+
+The whole site is available as plain text: [`llms.txt`](/openbao-ui/llms.txt) is the index, [`llms-full.txt`](/openbao-ui/llms-full.txt) is every page in one file, and [`llms-small.txt`](/openbao-ui/llms-small.txt) is a shorter version. The Markdown source lives in [`website/src/content/docs`](https://github.com/hasdfa/openbao-ui/tree/main/website/src/content/docs).

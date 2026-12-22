@@ -17,6 +17,7 @@ ci-ctx/
 **/*.pfx
 .github/
 README.md
+website/
 docker-compose*.yml
 .vscode
 .idea

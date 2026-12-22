@@ -81,5 +81,5 @@ limiter retains at most 4,096 hashed identities.
   loopback.
 - Dev mode (`BAO_DEV=1`) requires an explicit development-only root token and
   uses in-memory storage. Keep it on loopback.
-- See the [deployment security guide](docs/deployment-security.md) for
-  reverse-proxy and storage configuration.
+- See the [documentation site](https://hasdfa.github.io/openbao-ui/operations/security/)
+  for hardening, reverse-proxy and storage configuration.
