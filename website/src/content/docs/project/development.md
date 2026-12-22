@@ -32,6 +32,21 @@ pnpm typecheck
 pnpm test        # unit tests, Vitest
 ```
 
+## Change a stored setting or record
+
+Login settings, role templates, access roles, project credentials and checklist progress are stored as JSON. Each has one Zod schema in `lib/schemas/`, which gives both its TypeScript type and its validation.
+
+`lib/config-store.ts` pairs a schema with its storage name and checks every read and write:
+
+```ts
+export const roleTemplates = configList("role-templates", roleTemplate);
+export const onboardingProgress = configObject("onboarding", onboarding);
+```
+
+Use `configList` for a list of items and `configObject` for a single object.
+
+A record that no longer matches its schema answers `503`, and the reason goes to the server log. So a new field must be optional, or come with a migration that updates the records already saved.
+
 ## Change the UI database schema
 
 Migrations are numbered files in `lib/migrations/`. One migration serves SQLite, PostgreSQL and MySQL.

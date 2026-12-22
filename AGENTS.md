@@ -18,6 +18,7 @@ If your change touches any of the following, update the matching page in `websit
 | An API route users or scripts call | `reference/http-routes.md` |
 | Compose files, Helm behavior, deployment steps | `self-hosting/` |
 | Backup, upgrade, seal or audit log behavior | `operations/` |
+| Schemas in `lib/schemas/` or migrations in `lib/migrations/` | `project/development.md`, and `operations/upgrade.md` if upgrading or rolling back changes |
 | Tags or the publish workflows | `reference/image-tags.md` |
 | A feature people can see | `start/overview.md` |
 | Security behavior | `operations/security.md` and `SECURITY.md` |
