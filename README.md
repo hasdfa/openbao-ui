@@ -75,12 +75,12 @@ through the proxy, proving the frontend ↔ backend wiring end to end.
 Config via env (see `.env.example`): `OPENBAO_ADDR`, `BAO_COOKIE_NAME`, and the
 optional `OPENBAO_UI_PUBLIC_URL` ([behind a reverse proxy](#behind-a-reverse-proxy)).
 
-**Changing the UI database schema:** append a migration to `lib/db-migrations.ts`
-and update the table types in `lib/db.ts`. One migration serves SQLite,
-PostgreSQL and MySQL; branch on the dialect inside it only where they differ.
-The UI applies pending migrations when it opens the database. Set
-`UI_STORE_TEST_URLS` to run `tests/unit/db-external.test.ts` against real
-PostgreSQL or MySQL.
+**Changing the UI database schema:** add the next numbered file to
+`lib/migrations/`, list it in `index.ts` there, and update the table types in
+`lib/db.ts`. One migration serves SQLite, PostgreSQL and MySQL; branch on the
+dialect inside it only where they differ. The UI applies pending migrations when
+it opens the database. Set `UI_STORE_TEST_URLS` to run
+`tests/unit/db-external.test.ts` against real PostgreSQL or MySQL.
 
 ### Architecture detail: client data flow
 

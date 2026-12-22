@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { __closeDb, getConfig, listLabels, updateConfig } from "@/lib/db";
-import { migrations } from "@/lib/db-migrations";
+import { migrations } from "@/lib/migrations";
 
 /**
  * The v1 store had no version marker: user_version stayed 0 and the scope
@@ -286,6 +286,11 @@ describe("Kysely migrations", () => {
     expect(tables(file)).toEqual([]);
     expect(readdirSync(dir).filter((f) => f.endsWith(".bak"))).toEqual(["ui.db.pre-0002_adopt_legacy_sqlite_tables.bak"]);
     expect(tables(`${file}.pre-0002_adopt_legacy_sqlite_tables.bak`)).toHaveLength(2);
+  });
+
+  it("lists every migration file under its own name", () => {
+    const files = readdirSync(join(process.cwd(), "lib", "migrations")).filter((f) => /^\d/.test(f));
+    expect(Object.keys(migrations)).toEqual(files.map((f) => f.replace(/\.ts$/, "")).sort());
   });
 
   it("records each migration once across reopens", async () => {

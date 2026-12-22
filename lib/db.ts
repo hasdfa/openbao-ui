@@ -11,7 +11,7 @@
  * /bao/file/ui.db; override with UI_DB_PATH, ":memory:" is honored for tests),
  * through Node's built-in `node:sqlite` (no native dependency). Set UI_DB_URL to
  * a PostgreSQL or MySQL/MariaDB URL to keep it there instead, with no writable
- * filesystem. Queries go through Kysely; the schema is lib/db-migrations.ts.
+ * filesystem. Queries go through Kysely; the schema is lib/migrations.
  */
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +28,8 @@ import {
 } from "kysely";
 import { Migrator } from "kysely/migration";
 
-import { migrations, rowId } from "@/lib/db-migrations";
+import { migrations } from "@/lib/migrations";
+import { rowId } from "@/lib/migrations/helpers";
 
 export type LabelScope = "workspace" | "environment" | "project";
 
@@ -176,7 +177,7 @@ function hasTable(d: DatabaseSync, name: string): boolean {
 
 /**
  * The last schema version kept in PRAGMA user_version, before Kysely migrations.
- * Frozen: new schema changes go to lib/db-migrations.ts.
+ * Frozen: new schema changes go to lib/migrations.
  */
 const SCHEMA_VERSION = 2;
 
