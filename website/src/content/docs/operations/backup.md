@@ -12,6 +12,8 @@ There are two things to back up, and they are stored separately.
 
 A Raft snapshot does not include `ui.db`. Back up both, at the same time if you can.
 
+If you use an [external database](/openbao-ui/self-hosting/external-database/), there is no `ui.db`. Back that database up with its own tools.
+
 ## Back up the UI database
 
 :::note
@@ -132,4 +134,6 @@ In managed mode, restore `ui.db` from the same moment. Its records name policies
 
 ## The automatic pre-migration copy
 
-When a new UI version changes the database schema, it first writes a copy beside the database, named `ui.db.pre-v<version>.bak`. One such file is kept. If a migration fails, the UI rolls it back, reports the path of that copy in the error, and tries again on the next request.
+When a new UI version changes the database schema, it first writes a copy beside the database, named after the change, such as `ui.db.pre-0002_adopt_legacy_sqlite_tables.bak`. There is one such file per change, however often a failed one is retried. If a migration fails, the UI rolls it back, and tries again on the next request.
+
+An older UI version cannot read a database that a newer one has changed. To go back, stop the UI and restore that copy as `ui.db`. An external database gets no automatic copy, so back it up before you upgrade.

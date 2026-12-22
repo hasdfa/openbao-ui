@@ -55,7 +55,7 @@ OpenBao's `LIST` is sent as `GET` with `?list=true`.
 
 ### UI metadata
 
-These read and write `ui.db`. Reading needs a session. Writing needs a token that can manage mounts, except for the checklist progress.
+These read and write the UI database: `ui.db`, or the [external database](/openbao-ui/self-hosting/external-database/). Reading needs a session. Writing needs a token that can manage mounts, except for the checklist progress.
 
 | Route | Stores | Raw mode |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ These read and write `ui.db`. Reading needs a session. Writing needs a token tha
 | Route | Purpose |
 | --- | --- |
 | `GET /ui2/api/audit` | The most recent entries from the audit log file. Requires `read`, `list` or `sudo` on `sys/audit`. |
-| `POST /ui2/api/ui-db/export` | A consistent copy of `ui.db`. Requires a root-namespace token with `read` on `sys/storage/raft/snapshot`. |
+| `POST /ui2/api/ui-db/export` | A consistent copy of `ui.db`. Requires a root-namespace token with `read` on `sys/storage/raft/snapshot`. Answers `409` when `UI_DB_URL` is set. |
 
 ## Errors you may see
 

@@ -54,7 +54,7 @@ The server has no token of its own. It can do exactly what the signed-in user ca
 | Data | Where | Backed up by |
 | --- | --- | --- |
 | Secrets, policies, auth methods, identities, tokens | OpenBao's storage | A Raft snapshot |
-| Friendly names, colors and groups for environments and projects; login page branding; role templates; definitions of access roles and project credentials; onboarding progress | `ui.db`, a SQLite file beside the UI | [`POST /ui2/api/ui-db/export`](/openbao-ui/operations/backup/) |
+| Friendly names, colors and groups for environments and projects; login page branding; role templates; definitions of access roles and project credentials; onboarding progress | `ui.db`, a SQLite file beside the UI, or an [external database](/openbao-ui/self-hosting/external-database/) | [`POST /ui2/api/ui-db/export`](/openbao-ui/operations/backup/) |
 | Personal preferences such as theme | Your browser | Nothing. They are per browser. |
 
 `ui.db` holds no secrets. An AppRole `secret_id` is shown once when it is issued and never stored. A Raft snapshot does not include `ui.db`, so back up both.

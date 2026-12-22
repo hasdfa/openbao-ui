@@ -84,17 +84,17 @@ The images need a `linux/amd64` host with a container runtime. They run the same
 - A VPS or a physical server with Docker.
 - A home server or NAS with an x86-64 CPU.
 - Kubernetes. See [Kubernetes with the Helm chart](/openbao-ui/self-hosting/kubernetes/).
-- A container platform, as long as it gives you a long-running container and a persistent volume.
+- A container platform, as long as it gives you a long-running container and either a persistent volume or an [external database](/openbao-ui/self-hosting/external-database/).
 
 On arm64 hosts, [build the image from source](/openbao-ui/project/development/#build-the-images). The base images the Dockerfile pins are published for arm64 too. We have not tested an arm64 build.
 
-OpenBao UI does not fit serverless or edge platforms that run code per request. It is a long-running Node server that keeps a SQLite file on local disk.
+OpenBao UI does not fit serverless or edge platforms that run code per request. It is a long-running Node server.
 
 ## Run one instance
 
-Run a single replica of the UI. Two things are local to each process:
+Run a single replica of the UI unless you have a reason not to. Two things are local to each instance:
 
-- `ui.db` is a SQLite file. Two instances with separate volumes each have their own names, branding and role definitions.
+- `ui.db` is a SQLite file. Two instances with separate volumes each have their own names, branding and role definitions. An [external database](/openbao-ui/self-hosting/external-database/) lets them share.
 - Sign-in throttling is counted per process.
 
 ## Network

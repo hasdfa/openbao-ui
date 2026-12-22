@@ -32,6 +32,23 @@ pnpm typecheck
 pnpm test        # unit tests, Vitest
 ```
 
+## Change the UI database schema
+
+Migrations are numbered files in `lib/migrations/`. One migration serves SQLite, PostgreSQL and MySQL.
+
+1. Add the next numbered file with an `up` function. Branch on the dialect only where the databases differ.
+2. List it in `lib/migrations/index.ts`. A test fails if you forget.
+3. Update the table types in `lib/db.ts`.
+
+Never edit or rename a migration that has shipped. The UI applies pending ones when it opens the database.
+
+To test against real servers, give `tests/unit/db-external.test.ts` their URLs, separated by spaces:
+
+```bash
+UI_STORE_TEST_URLS="postgres://user:password@localhost/ui mysql://user:password@localhost/ui" \
+  pnpm vitest run tests/unit/db-external.test.ts
+```
+
 ## End-to-end tests
 
 The Playwright suite runs against a stack that is already up. The simplest one is the development Compose file:

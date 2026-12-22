@@ -11,7 +11,7 @@ It needs almost nothing: 39 MiB of memory when idle, and it worked under a 96 Mi
 
 - The address of the OpenBao API, reachable from the UI container. For an HA cluster, an address that reaches the active node.
 - A token or an auth method to sign in with. The UI has no credentials of its own.
-- A small volume for `/data`, to keep the UI's settings.
+- A small volume for `/data`, to keep the UI's settings, or an [external database](/openbao-ui/self-hosting/external-database/).
 
 ## Docker
 
@@ -191,7 +191,7 @@ spec:
 
 Notes on the manifest:
 
-- One replica with the `Recreate` strategy. `ui.db` is a SQLite file on a `ReadWriteOnce` volume, so two pods must not hold it at once.
+- One replica with the `Recreate` strategy. `ui.db` is a SQLite file on a `ReadWriteOnce` volume, so two pods must not hold it at once. With an [external database](/openbao-ui/self-hosting/external-database/) you can drop the volume and this limit.
 - `openbao-active` is the chart's Service for the active pod. With a single OpenBao pod, `http://openbao:8200` works too.
 - `/tmp` is an `emptyDir` because the root filesystem is read-only and the [database export](/openbao-ui/operations/backup/) needs a place to write.
 - Put an Ingress or Gateway with HTTPS in front of the `openbao-ui` Service, and set `OPENBAO_UI_PUBLIC_URL` to that address.

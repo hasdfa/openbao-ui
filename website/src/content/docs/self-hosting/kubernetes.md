@@ -95,6 +95,8 @@ The UI does not follow HTTP redirects from OpenBao, so it never sends your token
 
 `ui.db` is on each pod's own data volume. Environment names, branding, role templates and the records of access roles saved through one pod are not visible through another. Route UI traffic to the active pod's Service, and expect the new active pod to show its own copy after a failover. [Back up `ui.db`](/openbao-ui/operations/backup/) so you can restore it where it is needed.
 
+To give every pod the same data, point them all at one [external database](/openbao-ui/self-hosting/external-database/) with `UI_DB_URL`.
+
 ## Where the UI keeps its data
 
 When `/openbao/data` exists, the UI keeps its database at `/openbao/data/ui.db`, on the chart's data volume. Override it with `UI_DB_PATH`.

@@ -19,6 +19,7 @@ These apply to both images.
 | `OPENBAO_UI_PUBLIC_URL` | unset | The address people use in the browser, such as `https://bao.example.com`. Pins the origin for CSRF checks and OIDC callbacks. Must be HTTPS in production; HTTP is accepted for `localhost`, `127.0.0.1` and `[::1]`. Required for OIDC in hardened transport. See [Behind a reverse proxy](/openbao-ui/self-hosting/reverse-proxy/). |
 | `OPENBAO_UI_API_URL` | unset | The OpenBao address clients should use, shown in integration guides in hardened transport. Must be a bare HTTP or HTTPS origin: no path, query or credentials. It is display only and creates no listener. |
 | `UI_DB_PATH` | `/bao/file/ui.db` | Path of the UI's SQLite database. The UI-only image sets `/data/ui.db`. Under the Helm chart it becomes `/openbao/data/ui.db` when that directory exists. `pnpm dev` uses `.data/ui.db`. |
+| `UI_DB_URL` | unset | A PostgreSQL, MySQL or MariaDB URL. When set, the UI keeps its data there and ignores `UI_DB_PATH`. Contains a password, so treat it as a secret. See [External database](/openbao-ui/self-hosting/external-database/). |
 | `AUDIT_LOG_PATH` | `/bao/file/audit.log` | The file the audit log viewer reads. See [Audit log](/openbao-ui/operations/audit-log/#the-viewer-in-the-ui). |
 | `BAO_COOKIE_NAME` | `__Host-bao_token` in production, `bao_token` in development | Name of the session cookie. |
 

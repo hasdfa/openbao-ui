@@ -40,7 +40,9 @@ If you want projects, Team roles and project credentials, set `OPENBAO_UI_INVASI
 
 Mount a volume at `/data`. The UI keeps `ui.db` there: environment names and colors, login page branding, and the definitions of roles and credentials it created in managed mode. Secrets are never stored in it.
 
-Without a volume the UI still works, and those settings are lost when the container is removed.
+To run without a volume and keep the settings, use an [external database](/openbao-ui/self-hosting/external-database/).
+
+With neither, the UI still works, and those settings are lost when the container is removed.
 
 ## Running with a read-only root filesystem
 

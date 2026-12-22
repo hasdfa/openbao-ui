@@ -31,7 +31,9 @@ Pin a tag that never moves, so an upgrade happens when you decide. See [Image ta
 
 ## What upgrades by itself
 
-The UI database: when a new version changes the schema of `ui.db`, it migrates the file on first use. Before it does, it writes a copy named `ui.db.pre-v<version>.bak` beside it. A failed migration is rolled back.
+The UI database: when a new version changes the schema of `ui.db`, it migrates the file on first use. Before it does, it writes a copy beside it, named `ui.db.pre-<change>.bak`. A failed migration is rolled back. To return to the older UI version, [restore that copy](/openbao-ui/operations/backup/#the-automatic-pre-migration-copy).
+
+An [external database](/openbao-ui/self-hosting/external-database/) is migrated the same way, without the copy. Back it up first.
 
 OpenBao's storage: OpenBao handles its own storage upgrades between versions. Read the [OpenBao release notes](https://github.com/openbao/openbao/releases) for the version embedded in the new tag.
 

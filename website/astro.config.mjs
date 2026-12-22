@@ -70,6 +70,7 @@ export default defineConfig({
             { label: 'Docker Compose', slug: 'self-hosting/docker-compose' },
             { label: 'Kubernetes with the Helm chart', slug: 'self-hosting/kubernetes' },
             { label: 'Next to an existing OpenBao', slug: 'self-hosting/existing-openbao' },
+            { label: 'External database', slug: 'self-hosting/external-database' },
             { label: 'Behind a reverse proxy', slug: 'self-hosting/reverse-proxy' },
           ],
         },

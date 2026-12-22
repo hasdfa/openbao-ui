@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
   }
   let spec: OidcDomainRoles | undefined;
   try {
-    spec = getConfig<{ oidcDomainRoles?: OidcDomainRoles }>("ui")?.oidcDomainRoles;
+    spec = (await getConfig<{ oidcDomainRoles?: OidcDomainRoles }>("ui"))?.oidcDomainRoles;
   } catch {
     return NextResponse.json({ error: "UI sign-in settings unavailable" }, { status: 503 });
   }

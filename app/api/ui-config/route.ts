@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCrossSiteRequest } from "@/lib/csrf";
-import { getConfig, setConfig } from "@/lib/db";
+import { getConfig, updateConfig } from "@/lib/db";
 import { loginNamespace } from "@/lib/login-namespace";
 import { metadataResponse } from "@/lib/metadata-response";
 import { isStringArray } from "@/lib/metadata-validation";
@@ -70,8 +70,8 @@ const WRITABLE_KEYS = new Set(["branding", "defaultLoginMethod", "hideTokenLogin
 
 type UiConfig = Record<string, unknown>;
 
-function publicConfig() {
-  const cfg = getConfig<UiConfig>(CONFIG_KEY) ?? {};
+async function publicConfig() {
+  const cfg = (await getConfig<UiConfig>(CONFIG_KEY)) ?? {};
   const pub: UiConfig = {};
   if (typeof cfg.defaultLoginMethod === "string") pub.defaultLoginMethod = cfg.defaultLoginMethod;
   if (typeof cfg.hideTokenLogin === "boolean") pub.hideTokenLogin = cfg.hideTokenLogin;
@@ -94,7 +94,7 @@ function publicConfig() {
 }
 
 export async function GET() {
-  return metadataResponse(() => ({ config: publicConfig() }));
+  return metadataResponse(async () => ({ config: await publicConfig() }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -135,12 +135,14 @@ export async function PUT(req: NextRequest) {
     body.oidcDomainRoles = parsed.spec;
   }
 
-  return metadataResponse(() => {
-    const merged: UiConfig = { ...getConfig<UiConfig>(CONFIG_KEY), ...body };
-    for (const [key, value] of Object.entries(body)) {
-      if (value === null) delete merged[key];
-    }
-    setConfig(CONFIG_KEY, merged);
+  return metadataResponse(async () => {
+    const merged = await updateConfig<UiConfig>(CONFIG_KEY, (current) => {
+      const next: UiConfig = { ...current, ...body };
+      for (const [key, value] of Object.entries(body)) {
+        if (value === null) delete next[key];
+      }
+      return next;
+    });
     return { config: merged };
   });
 }
